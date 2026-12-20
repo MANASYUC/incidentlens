@@ -1,0 +1,100 @@
+// Package httpapi contains the HTTP handlers for the IncidentLens API.
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"time"
+)
+
+// Pinger is anything that can check a dependency is reachable.
+// *pgxpool.Pool satisfies it, and tests can pass a fake.
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// Server wires handlers to their dependencies.
+type Server struct {
+	db      Pinger // may be nil when no database is configured
+	logger  *slog.Logger
+	version string
+}
+
+// NewServer builds a Server. db may be nil.
+func NewServer(db Pinger, logger *slog.Logger, version string) *Server {
+	return &Server{db: db, logger: logger, version: version}
+}
+
+// HealthResponse is the JSON body returned by the health endpoints.
+type HealthResponse struct {
+	Status   string `json:"status"`
+	Version  string `json:"version"`
+	Database string `json:"database,omitempty"`
+}
+
+// Routes returns the HTTP handler for the API.
+func (s *Server) Routes() http.Handler {
+	mux := http.NewServeMux()
+	// Go 1.22+ ServeMux supports method and path patterns directly.
+	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /readyz", s.handleReady)
+	return s.logRequests(mux)
+}
+
+// handleHealth reports that the process is up. It never touches
+// dependencies, so it stays cheap and tells you only "the process runs".
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, HealthResponse{Status: "ok", Version: s.version})
+}
+
+// handleReady reports whether the API can serve real traffic, which
+// means its database answers. It returns 503 when it cannot.
+func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
+	resp := HealthResponse{Status: "ok", Version: s.version, Database: "not_configured"}
+	if s.db != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.db.Ping(ctx); err != nil {
+			s.logger.Warn("readiness check failed", "err", err)
+			resp.Status, resp.Database = "unavailable", "unreachable"
+			writeJSON(w, http.StatusServiceUnavailable, resp)
+			return
+		}
+		resp.Database = "ok"
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// statusRecorder captures the status code a handler wrote.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+// logRequests is middleware: it wraps every handler and logs one line per request.
+func (s *Server) logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		s.logger.Info("request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", rec.status,
+			"duration_ms", time.Since(start).Milliseconds(),
+		)
+	})
+}
