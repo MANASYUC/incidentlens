@@ -2,9 +2,17 @@
 #   web      http://localhost:5173  (Vite dev server, proxies /api to the Go API)
 #   api      http://localhost:8080  (Go API)
 #   postgres localhost:5432         (IncidentLens telemetry database)
+#   checkout localhost:8083         (demo app entry point)
+#   traffic  localhost:8084/status  (synthetic load generator)
 #
-# The demo application's own database will be a separate service (Phase 2),
-# so breaking it on purpose never takes IncidentLens down with it.
+# The demo application has its own database (demo-db), so breaking it on
+# purpose never takes IncidentLens down with it.
+
+x-demo-env: &demo-env
+  INGEST_URL: http://api:8080/v1/telemetry/batches
+  INGEST_TOKEN: ${INGEST_TOKEN:-dev-ingest-token}
+  ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-dev-admin-token}
+  DEMO_DATABASE_URL: postgres://demo:demo@demo-db:5432/demo?sslmode=disable
 
 services:
   postgres:
@@ -36,7 +44,7 @@ services:
         condition: service_healthy
 
   api:
-    build: .
+    build: { context: ., args: { CMD: ./cmd/api } }
     environment:
       HTTP_ADDR: ":8080"
       DATABASE_URL: postgres://${POSTGRES_USER:-incidentlens}:${POSTGRES_PASSWORD:-incidentlens}@postgres:5432/${POSTGRES_DB:-incidentlens}?sslmode=disable
@@ -45,6 +53,52 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  demo-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: demo
+    volumes:
+      - ./demo/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d demo"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  inventory:
+    build: { context: ., args: { CMD: ./demo/inventory } }
+    environment: { <<: *demo-env, HTTP_ADDR: ":8082" }
+    depends_on: { demo-db: { condition: service_healthy } }
+
+  payment:
+    build: { context: ., args: { CMD: ./demo/payment } }
+    environment: { <<: *demo-env, HTTP_ADDR: ":8081" }
+    depends_on: { demo-db: { condition: service_healthy } }
+
+  checkout:
+    build: { context: ., args: { CMD: ./demo/checkout } }
+    environment:
+      <<: *demo-env
+      HTTP_ADDR: ":8083"
+      INVENTORY_URL: http://inventory:8082
+      PAYMENT_URL: http://payment:8081
+    ports:
+      - "8083:8083"
+    depends_on: [inventory, payment]
+
+  traffic:
+    build: { context: ., args: { CMD: ./cmd/traffic-generator } }
+    environment:
+      CHECKOUT_URL: http://checkout:8083
+      BASE_RPS: ${BASE_RPS:-5}
+      ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-dev-admin-token}
+      HTTP_ADDR: ":8084"
+    ports:
+      - "8084:8084"
+    depends_on: [checkout]
 
   web:
     image: node:22-alpine
