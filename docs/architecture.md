@@ -54,3 +54,19 @@ flowchart LR
 - **Traffic:** `traffic-generator` sends seeded, repeatable checkouts at `BASE_RPS` (max 50),
   with `POST /burst {rps, ttl_seconds}` for a bounded burst and back-pressure at 200 in flight.
 - **Telemetry:** see [ADR 0002](decisions/0002-telemetry-format.md).
+
+## Data plane (Phase 3)
+
+```mermaid
+flowchart LR
+    S[demo services] -->|POST batch| A[API]
+    A -->|INSERT job, then 202| J[(telemetry_jobs)]
+    W[worker pool] -->|claim: SKIP LOCKED + lease| J
+    W -->|one tx: spans, logs, windows, done| D[(spans / logs / metric_windows)]
+    A -->|queries| D
+```
+
+- Queue design and guarantees: [ADR 0003](decisions/0003-postgres-queue.md).
+- The worker runs `WORKER_CONCURRENCY` goroutines and a maintenance loop that fails exhausted
+  jobs, prunes done jobs after 1 hour and raw telemetry after `RETENTION` (24h).
+- Endpoints: [api.md](api.md).
