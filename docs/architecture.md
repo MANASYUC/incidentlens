@@ -34,7 +34,23 @@ Compose starts `postgres`, waits for its healthcheck, runs `migrate` to completi
 then starts `api`, then `web`. A failed migration stops the API from starting with
 a schema it does not expect.
 
-## Next (Phase 2)
+## Demo application (Phase 2)
 
-Checkout, payment and inventory demo services, a separate demo database and
-OpenTelemetry trace propagation. See the scope, section 6.1.
+```mermaid
+flowchart LR
+    TG[traffic-generator :8084] -->|POST /checkout| C[checkout :8083]
+    C -->|GET /stock/id, 800ms| I[inventory]
+    C -->|POST /authorize, 1500ms| P[payment]
+    I --> DB[(demo-db)]
+    P --> DB
+    C & I & P -.->|v1 JSON batches| A[IncidentLens API]
+```
+
+- **Deadlines:** checkout has a 2.5s total budget, 800ms for inventory and 1500ms for payment.
+  A timed-out dependency becomes a 504, any other failure a 502, out of stock a 409.
+- **Faults:** each service has `GET/POST/DELETE /admin/fault` (Bearer `ADMIN_TOKEN`) with
+  `delay_ms`, `db_delay_ms` (applied with `pg_sleep` inside the real query) and `error_rate`.
+  Values are capped (5s, rate 0..1) and every fault expires (default 5 min, max 15).
+- **Traffic:** `traffic-generator` sends seeded, repeatable checkouts at `BASE_RPS` (max 50),
+  with `POST /burst {rps, ttl_seconds}` for a bounded burst and back-pressure at 200 in flight.
+- **Telemetry:** see [ADR 0002](decisions/0002-telemetry-format.md).
