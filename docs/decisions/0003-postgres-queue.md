@@ -24,6 +24,8 @@ Ingestion must answer quickly and must not lose accepted telemetry. Processing
   each miss the other's uncommitted spans and the last write wins with a low count
   (`TestOverlappingWindowWritesDoNotLoseCounts` fails without the lock).
 - Failures retry with exponential backoff (1s … 60s) up to `max_attempts` (5), then `failed`.
+  A job that kills its worker never reports a failure, so reclaiming an expired lease also counts
+  as an attempt and stops at the same limit.
 - Back-pressure: once `MAX_PENDING_JOBS` are pending, ingestion returns `503` with `Retry-After`.
 
 ## Guarantees

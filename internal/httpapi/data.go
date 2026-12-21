@@ -1,12 +1,15 @@
 package httpapi
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/MANASYUC/incidentlens/internal/queue"
 	"github.com/MANASYUC/incidentlens/internal/storage"
@@ -168,7 +171,7 @@ func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := map[string]any{"traces": out, "next_cursor": nil}
 	if len(out) == f.Limit {
-		resp["next_cursor"] = out[len(out)-1].StartTime.Format(time.RFC3339Nano)
+		resp["next_cursor"] = encodeCursor(out[len(out)-1].StartTime, out[len(out)-1].TraceID)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -229,7 +232,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := map[string]any{"logs": out, "next_cursor": nil}
 	if len(out) == f.Limit {
-		resp["next_cursor"] = out[len(out)-1].RecordedAt.Format(time.RFC3339Nano)
+		resp["next_cursor"] = encodeCursor(out[len(out)-1].RecordedAt, out[len(out)-1].EventID)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -289,15 +292,22 @@ func limit(w http.ResponseWriter, r *http.Request) (int, bool) {
 	return n, true
 }
 
-func cursor(w http.ResponseWriter, r *http.Request) (*time.Time, bool) {
+// encodeCursor makes an opaque next_cursor from the last row of a page.
+func encodeCursor(t time.Time, id string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(t.UTC().Format(time.RFC3339Nano) + "|" + id))
+}
+
+func cursor(w http.ResponseWriter, r *http.Request) (*storage.Cursor, bool) {
 	v := r.URL.Query().Get("cursor")
 	if v == "" {
 		return nil, true
 	}
-	t, err := time.Parse(time.RFC3339Nano, v)
-	if err != nil {
+	raw, err := base64.RawURLEncoding.DecodeString(v)
+	ts, id, found := strings.Cut(string(raw), "|")
+	t, terr := time.Parse(time.RFC3339Nano, ts)
+	if err != nil || !found || terr != nil || !utf8.ValidString(id) || strings.ContainsRune(id, 0) {
 		WriteError(w, http.StatusBadRequest, "invalid_request", "invalid cursor")
 		return nil, false
 	}
-	return &t, true
+	return &storage.Cursor{Time: t, ID: id}, true
 }

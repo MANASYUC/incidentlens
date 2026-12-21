@@ -20,7 +20,7 @@ Base URL: `http://localhost:8080`. All responses are JSON. Every response carrie
 ## Common query parameters
 
 - Time range: `minutes=N` (1–360) **or** `from`/`to` (RFC 3339). Default: last 15 minutes. Max 6 hours.
-- Pagination: `limit` (1–200, default 50) and `cursor` (the `next_cursor` from the previous page).
+- Pagination: `limit` (1–200, default 50) and `cursor` (the `next_cursor` from the previous page; treat it as opaque).
 
 ## Endpoints
 
@@ -57,4 +57,4 @@ Base URL: `http://localhost:8080`. All responses are JSON. Every response carrie
 ```
 
 Limits: 2,000 items per batch, 32 attributes per item, 2,048-character strings.
-Unknown fields are rejected.
+Unknown fields and text containing NUL (`\u0000`) are rejected.

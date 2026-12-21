@@ -84,7 +84,8 @@ func (q *Queue) Enqueue(ctx context.Context, batchID string, payload []byte, ite
 
 // Claim takes the oldest available job and leases it for lease. It returns
 // (nil, nil) when nothing is available. Available means pending and due, or
-// running with an expired lease (its worker presumably died).
+// running with an expired lease (its worker presumably died) and attempts
+// left. FailExhausted handles expired jobs that have none left.
 //
 // FOR UPDATE SKIP LOCKED lets many workers claim concurrently: each one
 // skips rows another transaction has locked instead of waiting on them, so
@@ -101,7 +102,7 @@ func (q *Queue) Claim(ctx context.Context, lease time.Duration) (*Job, error) {
 		WHERE job_id = (
 		    SELECT job_id FROM telemetry_jobs
 		    WHERE (state = 'pending' AND available_at <= now())
-		       OR (state = 'running' AND lease_expires_at < now())
+		       OR (state = 'running' AND lease_expires_at < now() AND attempts < max_attempts)
 		    ORDER BY available_at
 		    LIMIT 1
 		    FOR UPDATE SKIP LOCKED

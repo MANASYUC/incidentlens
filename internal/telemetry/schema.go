@@ -9,6 +9,7 @@ package telemetry
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -107,6 +108,9 @@ func (b *Batch) Validate() error {
 	if b.BatchID == "" || len(b.BatchID) > 64 {
 		add("batch_id is required and at most 64 characters")
 	}
+	if hasNUL(b.BatchID) {
+		add("batch_id contains a NUL character")
+	}
 	n := len(b.Spans) + len(b.Logs)
 	if n == 0 {
 		add("batch has no spans or logs")
@@ -133,6 +137,9 @@ func (b *Batch) Validate() error {
 		}
 		if s.Operation == "" || len(s.Operation) > 256 {
 			add("spans[%d].operation is required and at most 256 characters", i)
+		}
+		if hasNUL(s.Operation) {
+			add("spans[%d].operation contains a NUL character", i)
 		}
 		if !kinds[s.Kind] {
 			add("spans[%d].kind must be server, client or internal", i)
@@ -165,6 +172,9 @@ func (b *Batch) Validate() error {
 		if l.Message == "" || len(l.Message) > MaxStringLen {
 			add("logs[%d].message is required and at most %d characters", i, MaxStringLen)
 		}
+		if hasNUL(l.EventID) || hasNUL(l.Message) {
+			add("logs[%d] event_id or message contains a NUL character", i)
+		}
 		if l.TraceID != "" && !traceIDRe.MatchString(l.TraceID) {
 			add("logs[%d].trace_id must be 32 lowercase hex characters", i)
 		}
@@ -180,6 +190,10 @@ func (b *Batch) Validate() error {
 	return nil
 }
 
+// hasNUL reports whether s contains U+0000, which PostgreSQL text and jsonb
+// cannot store. Rejecting it here gives the producer a 422, not a retryable 503.
+func hasNUL(s string) bool { return strings.ContainsRune(s, 0) }
+
 func checkAttrs(add func(string, ...any), where string, attrs map[string]string) {
 	if len(attrs) > MaxAttributes {
 		add("%s has %d attributes, max is %d", where, len(attrs), MaxAttributes)
@@ -187,6 +201,10 @@ func checkAttrs(add func(string, ...any), where string, attrs map[string]string)
 	for k, v := range attrs {
 		if len(k) > 128 || len(v) > MaxStringLen {
 			add("%s attribute %q is too long", where, k)
+			return
+		}
+		if hasNUL(k) || hasNUL(v) {
+			add("%s attribute %q contains a NUL character", where, k)
 			return
 		}
 	}

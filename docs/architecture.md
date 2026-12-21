@@ -3,7 +3,7 @@
 This document describes what actually runs today and where it is heading.
 Keep it aligned with the code; the target design lives in [project-scope.md](project-scope.md) section 4.
 
-## Today (Phase 1)
+## Foundations (Phase 1)
 
 ```mermaid
 flowchart LR

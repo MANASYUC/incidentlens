@@ -142,6 +142,21 @@ func MetricEvidenceID(service string, start time.Time) string {
 	return "metric:" + service + "@" + start.UTC().Format(time.RFC3339)
 }
 
+// Cursor marks the last row of a page. ID breaks ties, because many rows can
+// share one timestamp and a time-only cursor would skip the rest of them.
+type Cursor struct {
+	Time time.Time
+	ID   string
+}
+
+// args returns the cursor as two nullable SQL parameters.
+func (c *Cursor) args() (*time.Time, *string) {
+	if c == nil {
+		return nil, nil
+	}
+	return &c.Time, &c.ID
+}
+
 // TraceSummary is one row of GET /v1/traces.
 type TraceSummary struct {
 	TraceID     string    `json:"trace_id"`
@@ -162,12 +177,14 @@ type TraceFilter struct {
 	Service       string
 	ErrorsOnly    bool
 	MinDurationMs float64
-	Before        *time.Time // keyset cursor: traces starting before this
+	Before        *Cursor // keyset cursor: traces after this one in the list
 	Limit         int
 }
 
-// Traces lists traces newest first, using keyset pagination on start time.
+// Traces lists traces newest first, using keyset pagination on
+// (start time, trace ID).
 func (s *Store) Traces(ctx context.Context, f TraceFilter) ([]TraceSummary, error) {
+	beforeTime, beforeID := f.Before.args()
 	rows, err := s.pool.Query(ctx, `
 		WITH t AS (
 		    SELECT trace_id FROM spans
@@ -189,9 +206,9 @@ func (s *Store) Traces(ctx context.Context, f TraceFilter) ([]TraceSummary, erro
 		HAVING ($3 = '' OR $3 = ANY (array_agg(sv.name)))
 		   AND (NOT $4 OR bool_or(sp.status = 'error'))
 		   AND EXTRACT(EPOCH FROM max(sp.end_time) - min(sp.start_time)) * 1000 >= $5
-		   AND ($6::timestamptz IS NULL OR min(sp.start_time) < $6)
-		ORDER BY min(sp.start_time) DESC
-		LIMIT $7`, f.From, f.To, f.Service, f.ErrorsOnly, f.MinDurationMs, f.Before, f.Limit)
+		   AND ($6::timestamptz IS NULL OR (min(sp.start_time), sp.trace_id) < ($6, $7::text))
+		ORDER BY min(sp.start_time) DESC, sp.trace_id DESC
+		LIMIT $8`, f.From, f.To, f.Service, f.ErrorsOnly, f.MinDurationMs, beforeTime, beforeID, f.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -323,8 +340,8 @@ type LogFilter struct {
 	Service   string
 	Level     string // minimum level: debug < info < warn < error
 	TraceID   string
-	Query     string // case-insensitive substring of message
-	Before    *time.Time
+	Query     string  // case-insensitive substring of message
+	Before    *Cursor // keyset cursor; only valid newest first
 	Limit     int
 	Ascending bool
 }
@@ -335,6 +352,7 @@ func (s *Store) Logs(ctx context.Context, f LogFilter) ([]LogRow, error) {
 	if f.Ascending {
 		order = "ASC"
 	}
+	beforeTime, beforeID := f.Before.args()
 	rows, err := s.pool.Query(ctx, `SELECT `+logCols+`
 		FROM logs l JOIN services sv USING (service_id)
 		WHERE l.recorded_at >= $1 AND l.recorded_at < $2
@@ -343,9 +361,9 @@ func (s *Store) Logs(ctx context.Context, f LogFilter) ([]LogRow, error) {
 		                  >= array_position(ARRAY['debug','info','warn','error'], $4))
 		  AND ($5 = '' OR l.trace_id = $5)
 		  AND ($6 = '' OR l.message ILIKE '%' || $6 || '%')
-		  AND ($7::timestamptz IS NULL OR l.recorded_at < $7)
-		ORDER BY l.recorded_at `+order+`
-		LIMIT $8`, f.From, f.To, f.Service, f.Level, f.TraceID, escapeLike(f.Query), f.Before, f.Limit)
+		  AND ($7::timestamptz IS NULL OR (l.recorded_at, l.event_id) < ($7, $8::text))
+		ORDER BY l.recorded_at `+order+`, l.event_id `+order+`
+		LIMIT $9`, f.From, f.To, f.Service, f.Level, f.TraceID, escapeLike(f.Query), beforeTime, beforeID, f.Limit)
 	if err != nil {
 		return nil, err
 	}

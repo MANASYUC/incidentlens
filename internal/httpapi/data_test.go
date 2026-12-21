@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -102,5 +103,94 @@ func TestIngestAndQuery(t *testing.T) {
 	}
 	if code := get(fmt.Sprintf("/v1/logs?minutes=%d", 400), &struct{}{}); code != http.StatusBadRequest {
 		t.Errorf("range cap: %d, want 400", code)
+	}
+}
+
+// Many events can share one timestamp. Paging must return each exactly once.
+func TestPaginationKeepsRowsWithEqualTimestamps(t *testing.T) {
+	pool := testdb.New(t)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	q, store := queue.New(pool), storage.New(pool)
+	h := NewServer(pool, logger, "test").WithDeps(Deps{Store: store, Queue: q}).Routes()
+
+	at := time.Now().UTC().Add(-time.Minute)
+	b := telemetry.Batch{SchemaVersion: 1, BatchID: "ties"}
+	for i := range 5 {
+		b.Spans = append(b.Spans, telemetry.Span{TraceID: fmt.Sprintf("%032x", i+1), SpanID: fmt.Sprintf("%016x", i+1),
+			Service: "checkout", Operation: "op", Kind: "server", StartTime: at, EndTime: at.Add(time.Millisecond), Status: "ok"})
+		b.Logs = append(b.Logs, telemetry.Log{EventID: fmt.Sprintf("e%d", i), Timestamp: at, Service: "checkout", Level: "info", Message: "m"})
+	}
+	payload, _ := json.Marshal(b)
+	if _, err := q.Enqueue(context.Background(), b.BatchID, payload, 10); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worker.New(worker.Config{}, q, store, logger).ProcessOne(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, kind := range []string{"traces", "logs"} {
+		seen, cursor := map[string]int{}, ""
+		for page := 0; page < 10; page++ {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/"+kind+"?limit=2&cursor="+url.QueryEscape(cursor), nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s page %d: %d %s", kind, page, rec.Code, rec.Body)
+			}
+			var body struct {
+				Traces     []storage.TraceSummary
+				Logs       []storage.LogRow
+				NextCursor *string `json:"next_cursor"`
+			}
+			if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			for _, x := range body.Traces {
+				seen[x.TraceID]++
+			}
+			for _, x := range body.Logs {
+				seen[x.EventID]++
+			}
+			if body.NextCursor == nil {
+				break
+			}
+			cursor = *body.NextCursor
+		}
+		if len(seen) != 5 {
+			t.Errorf("%s: paged through %d of 5 rows", kind, len(seen))
+		}
+		for id, n := range seen {
+			if n != 1 {
+				t.Errorf("%s: %s returned %d times", kind, id, n)
+			}
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/logs?cursor=garbage", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("bad cursor: %d, want 400", rec.Code)
+	}
+}
+
+// Day 8 limits: an oversized body and text PostgreSQL cannot store are the
+// client's fault, so they must be 4xx. A 503 would make producers retry.
+func TestIngestRejectsUnstorableInput(t *testing.T) {
+	pool := testdb.New(t)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := NewServer(pool, logger, "test").WithDeps(Deps{Queue: queue.New(pool)}).Routes()
+	for name, tc := range map[string]struct {
+		message string
+		want    int
+	}{
+		"over 4 MiB": {strings.Repeat("x", MaxIngestBytes), http.StatusRequestEntityTooLarge},
+		"NUL byte":   {"bad\x00text", http.StatusUnprocessableEntity},
+	} {
+		body, _ := json.Marshal(telemetry.Batch{SchemaVersion: 1, BatchID: "b", Logs: []telemetry.Log{
+			{EventID: "e", Timestamp: time.Now(), Service: "checkout", Level: "info", Message: tc.message}}})
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/telemetry/batches", bytes.NewReader(body)))
+		if rec.Code != tc.want {
+			t.Errorf("%s: %d %s, want %d", name, rec.Code, rec.Body, tc.want)
+		}
 	}
 }
