@@ -82,3 +82,34 @@ func TestEnqueueBackpressure(t *testing.T) {
 		t.Fatalf("err = %v, want ErrFull", err)
 	}
 }
+
+// A job whose worker dies every time never reaches Fail, so the attempt
+// limit must also hold when expired leases are reclaimed.
+func TestCrashingJobStopsAtMaxAttempts(t *testing.T) {
+	pool := testdb.New(t)
+	q := New(pool)
+	ctx := context.Background()
+	if _, err := q.Enqueue(ctx, "poison", []byte(`{}`), 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE telemetry_jobs SET max_attempts = 2`); err != nil {
+		t.Fatal(err)
+	}
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		if j, err := q.Claim(ctx, 10*time.Millisecond); err != nil || j == nil {
+			t.Fatalf("attempt %d: claim %v %v", attempt, j, err)
+		}
+		time.Sleep(30 * time.Millisecond) // the worker is gone; the lease runs out
+	}
+	if j, err := q.Claim(ctx, time.Minute); err != nil || j != nil {
+		t.Fatalf("third claim = %+v, %v; want none after 2 of 2 attempts", j, err)
+	}
+	if n, err := q.FailExhausted(ctx); err != nil || n != 1 {
+		t.Fatalf("FailExhausted = %d, %v; want 1", n, err)
+	}
+	st, err := q.Stats(ctx)
+	if err != nil || st.Failed != 1 {
+		t.Errorf("stats = %+v, %v; want the job visible as failed", st, err)
+	}
+}
