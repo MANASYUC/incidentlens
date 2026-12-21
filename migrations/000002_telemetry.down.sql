@@ -1,0 +1,5 @@
+DROP TABLE IF EXISTS metric_windows;
+DROP TABLE IF EXISTS logs;
+DROP TABLE IF EXISTS spans;
+DROP TABLE IF EXISTS telemetry_jobs;
+DROP TABLE IF EXISTS services;

@@ -1,0 +1,60 @@
+# API reference
+
+Base URL: `http://localhost:8080`. All responses are JSON. Every response carries `X-Request-ID`.
+
+## Errors
+
+```json
+{"error": {"code": "invalid_request", "message": "…", "details": ["…"]}, "request_id": "9f2c…"}
+```
+
+| Status | `code` | When |
+| --- | --- | --- |
+| 400 | `invalid_request`, `invalid_json` | Bad parameters or body |
+| 401 | `unauthorized` | Missing/invalid bearer token |
+| 404 | `not_found` | Unknown resource |
+| 413 | `too_large` | Batch over 4 MiB |
+| 422 | `invalid_batch` | Batch failed validation; `details` lists each problem |
+| 503 | `overloaded`, `unavailable` | Retry after `Retry-After` seconds |
+
+## Common query parameters
+
+- Time range: `minutes=N` (1–360) **or** `from`/`to` (RFC 3339). Default: last 15 minutes. Max 6 hours.
+- Pagination: `limit` (1–200, default 50) and `cursor` (the `next_cursor` from the previous page).
+
+## Endpoints
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/healthz` | Process liveness |
+| GET | `/readyz` | 503 if PostgreSQL is unreachable |
+| POST | `/v1/telemetry/batches` | `Authorization: Bearer $INGEST_TOKEN`. Returns 202 `{batch_id, accepted_items, duplicate}` |
+| GET | `/v1/ingestion` | Queue depth, oldest pending age, failed jobs, recent throughput |
+| GET | `/v1/services` | Per service: requests, errors, error rate, rps, p95 (from raw spans) |
+| GET | `/v1/services/graph` | Observed `from → to` edges with calls, errors, p95 and a sample trace |
+| GET | `/v1/metrics?service=` | 30-second windows: request/error counts, p50/p95 |
+| GET | `/v1/traces?service=&status=error&min_duration_ms=` | Trace summaries, newest first |
+| GET | `/v1/traces/{traceId}` | All spans, correlated logs, and `missing_parents` |
+| GET | `/v1/logs?service=&level=&trace_id=&q=` | `level` is a minimum; `q` is a substring match |
+
+## Telemetry batch (v1)
+
+```json
+{
+  "schema_version": 1,
+  "batch_id": "6f1c…",
+  "spans": [{
+    "trace_id": "32 hex", "span_id": "16 hex", "parent_span_id": "16 hex",
+    "service": "checkout", "operation": "POST /checkout", "kind": "server|client|internal",
+    "start_time": "RFC 3339", "end_time": "RFC 3339", "status": "ok|error",
+    "http_status": 200, "peer_service": "payment", "attributes": {"k": "v"}
+  }],
+  "logs": [{
+    "event_id": "unique", "timestamp": "RFC 3339", "service": "checkout",
+    "level": "debug|info|warn|error", "message": "…", "trace_id": "…", "span_id": "…"
+  }]
+}
+```
+
+Limits: 2,000 items per batch, 32 attributes per item, 2,048-character strings.
+Unknown fields are rejected.

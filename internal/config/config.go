@@ -7,6 +7,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -19,21 +20,39 @@ type Config struct {
 	DatabaseURL string
 	// ShutdownTimeout bounds how long in-flight requests get to finish on exit.
 	ShutdownTimeout time.Duration
+	// IngestToken guards POST /v1/telemetry/batches. Empty disables auth.
+	IngestToken string
+	// WorkerConcurrency is the number of goroutines processing jobs.
+	WorkerConcurrency int
+	// Retention is how long raw telemetry is kept.
+	Retention time.Duration
+	// MaxPendingJobs bounds the ingestion queue.
+	MaxPendingJobs int
 }
 
 // Load reads configuration from the environment, applying defaults.
 func Load() (Config, error) {
 	cfg := Config{
-		HTTPAddr:        getenv("HTTP_ADDR", ":8080"),
-		DatabaseURL:     os.Getenv("DATABASE_URL"),
-		ShutdownTimeout: 10 * time.Second,
+		HTTPAddr:          getenv("HTTP_ADDR", ":8080"),
+		DatabaseURL:       os.Getenv("DATABASE_URL"),
+		IngestToken:       os.Getenv("INGEST_TOKEN"),
+		ShutdownTimeout:   10 * time.Second,
+		WorkerConcurrency: 4,
+		Retention:         24 * time.Hour,
+		MaxPendingJobs:    10000,
 	}
-	if v := os.Getenv("SHUTDOWN_TIMEOUT"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil {
-			return Config{}, fmt.Errorf("SHUTDOWN_TIMEOUT: %w", err)
-		}
-		cfg.ShutdownTimeout = d
+	var err error
+	if cfg.ShutdownTimeout, err = duration("SHUTDOWN_TIMEOUT", cfg.ShutdownTimeout); err != nil {
+		return Config{}, err
+	}
+	if cfg.Retention, err = duration("RETENTION", cfg.Retention); err != nil {
+		return Config{}, err
+	}
+	if cfg.WorkerConcurrency, err = integer("WORKER_CONCURRENCY", cfg.WorkerConcurrency, 1, 64); err != nil {
+		return Config{}, err
+	}
+	if cfg.MaxPendingJobs, err = integer("MAX_PENDING_JOBS", cfg.MaxPendingJobs, 1, 1_000_000); err != nil {
+		return Config{}, err
 	}
 	return cfg, nil
 }
@@ -43,4 +62,28 @@ func getenv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func duration(key string, fallback time.Duration) (time.Duration, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", key, err)
+	}
+	return d, nil
+}
+
+func integer(key string, fallback, lo, hi int) (int, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < lo || n > hi {
+		return 0, fmt.Errorf("%s must be an integer between %d and %d", key, lo, hi)
+	}
+	return n, nil
 }
