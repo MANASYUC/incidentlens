@@ -57,3 +57,23 @@ when the model provider does not.
   stay open like the rest of the read API until Phase 7 adds auth.
 - Tool calling (letting the model fetch more traces) is deferred until the
   single-request report has been evaluated against the baseline.
+
+## Evaluation
+
+`make evaluate` (`cmd/evaluate`) grades reports against the demo scenarios'
+known causes. It reads the database and never calls a model.
+
+- **Ground truth** is what each scenario injects, written down per service in
+  `GroundTruth`. It is never part of an evidence bundle.
+- **Only clean cases are graded**: incidents that overlap exactly one scenario
+  run. Incidents outside a run, or across several, are listed as ungraded.
+- **Grading reads citations, not wording.** The spans cited by a report's first
+  hypothesis belong to one cause in the bundle (the service's own work, or
+  calls to a named dependency), and that cause is compared with the truth. A
+  report that failed validation gets no credit.
+
+What a score does not show: the demo has three injected failures, each with
+one clean cause, and the evidence-only rules were written with them in view.
+A perfect score means the pipeline works on known cases, not that it will find
+the cause of an unfamiliar outage. The grade also ignores how well the prose,
+alternatives and checks are written; those need a human reader.

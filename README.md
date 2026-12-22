@@ -47,7 +47,7 @@ See the [API reference](docs/api.md) for every endpoint and filter.
 Every incident page has an **Investigation** panel. The *Evidence only* tab
 needs nothing: it is computed from the telemetry by fixed rules. The *AI
 (Claude)* tab sends the same evidence to Claude and checks every citation in
-the answer. It needs an Anthropic API key, read by the api and worker:
+the answer. It needs an Anthropic API key, which only the worker receives:
 
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-...   # or put it in .env next to compose.yaml
@@ -59,7 +59,8 @@ which uses API credit. Starting a run needs the admin token, which the dev
 dashboard adds for you. Without a key the tab says AI is off and everything
 else works. `AI_ENABLED=true AI_MODEL=stub` runs the whole pipeline with a
 stub that returns the evidence-only report, for tests and keyless demos.
-Design: [ADR 0006](docs/decisions/0006-evidence-reports.md) and
+To score the reports against the demo scenarios' known causes, run a few
+scenarios one at a time and then `make evaluate`. Design: [ADR 0006](docs/decisions/0006-evidence-reports.md) and
 [ADR 0007](docs/decisions/0007-ai-investigation.md).
 
 ## Send telemetry from your own app

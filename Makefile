@@ -1,4 +1,4 @@
-.PHONY: check verify test lint up down clean-env psql web
+.PHONY: check verify evaluate test lint up down clean-env psql web
 
 check:           ## Fast loop (~1 min): formatting, vet, Go tests, web lint/tests/build
 	$(MAKE) lint test
@@ -7,6 +7,9 @@ check:           ## Fast loop (~1 min): formatting, vet, Go tests, web lint/test
 
 verify:          ## Full loop (~8 min): fresh stack, Collector check, browser end-to-end test
 	scripts/verify.sh
+
+evaluate:        ## Score incident reports against the demo scenarios' known causes (stack must be running)
+	go run ./cmd/evaluate
 
 test:            ## Go tests with the race detector
 	go test -race ./...
