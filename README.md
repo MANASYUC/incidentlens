@@ -3,15 +3,17 @@
 An observability and AI-assisted incident investigation platform for distributed applications.
 A 30-day capstone: see [docs/project-scope.md](docs/project-scope.md) for the full plan.
 
-**Status:** Phases 1 to 3 of 8 are built.
+**Status:** Phases 1 to 4 of 8 are built, and IncidentLens accepts standard OpenTelemetry (OTLP) data.
 
 | Phase | What works |
 | --- | --- |
 | 1. Foundations | Go API, PostgreSQL with migrations, React status page, Compose, CI |
 | 2. Demo application | Checkout, payment and inventory services with traces, logs, faults and synthetic traffic |
 | 3. Data plane | Telemetry ingestion, durable queue, worker pool, 30-second metrics, query API |
+| 4. Dashboard | Overview charts, service map, trace waterfall, log explorer |
+| OTLP | Any OpenTelemetry SDK or Collector can send traces and logs |
 
-Not built yet: the dashboard (4), incident detection (5) and AI investigation (6).
+Not built yet: incident detection (5) and AI investigation (6).
 
 ## Quick start
 
@@ -23,7 +25,8 @@ docker compose up --build
 
 | URL | What |
 | --- | --- |
-| http://localhost:5173 | React dashboard shell (shows API and database status) |
+| http://localhost:5173 | Dashboard: overview, service map, traces, logs |
+| http://localhost:4318 | OTLP/HTTP receiver for your own apps (see below) |
 | http://localhost:8080/healthz | Liveness: the API process is up |
 | http://localhost:8080/readyz | Readiness: the API can reach PostgreSQL (503 if not) |
 | http://localhost:8080/v1/services | Requests, errors and p95 latency per service |
@@ -33,6 +36,22 @@ docker compose up --build
 
 The demo traffic starts by itself, so the `/v1` pages fill within a minute.
 See the [API reference](docs/api.md) for every endpoint and filter.
+
+## Send telemetry from your own app
+
+IncidentLens speaks OTLP/HTTP, the standard OpenTelemetry protocol. Point any OpenTelemetry SDK
+or Collector at it with the standard environment variables:
+
+```sh
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20dev-ingest-token"   # your INGEST_TOKEN
+export OTEL_SERVICE_NAME=my-service
+```
+
+Traces and logs are accepted (protobuf or JSON, gzip optional). Set `peer.service` on client
+spans, or the standard `db.system` / `server.address` attributes, to get edges on the service map.
+Details: [ADR 0004](docs/decisions/0004-otlp-ingestion.md).
 
 Useful commands (see the [Makefile](Makefile)):
 
@@ -55,7 +74,8 @@ demo/                 Checkout, payment and inventory services
 internal/config/      Environment-based configuration
 internal/httpapi/     HTTP handlers and middleware
 internal/healthclient Typed HTTP client for the API
-internal/telemetry/   Batch format, validation and the shipper services use
+internal/telemetry/   Internal telemetry model and validation
+internal/otlp/        OTLP/HTTP receiver and conversion
 internal/queue/       Durable job queue on PostgreSQL
 internal/worker/      Worker pool and housekeeping
 internal/storage/     Telemetry writes and queries
