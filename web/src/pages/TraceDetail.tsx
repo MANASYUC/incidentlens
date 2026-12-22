@@ -37,8 +37,10 @@ export function TraceDetail({ traceId }: { traceId: string }) {
                 <h2>Waterfall <span className="muted small">{ms(total)} total · {t.spans.length} spans</span></h2>
                 <div className="waterfall">
                   {rows.map(({ span: s, depth }) => {
-                    const left = ((Date.parse(s.start_time) - t0) / total) * 100
-                    const width = Math.max((s.duration_ms / total) * 100, 0.4)
+                    // Date.parse keeps only milliseconds while duration_ms has
+                    // microseconds, so clamp the bar to the track's right edge.
+                    const left = Math.min(((Date.parse(s.start_time) - t0) / total) * 100, 99.6)
+                    const width = Math.min(Math.max((s.duration_ms / total) * 100, 0.4), 100 - left)
                     return (
                       <button
                         key={s.span_id}

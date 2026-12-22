@@ -93,12 +93,14 @@ th { font-weight: 600; color: var(--muted); font-size: 0.8rem; text-transform: u
 .edge { fill: none; stroke: var(--muted); stroke-width: 2; }
 .edge.bad { stroke: var(--bad); }
 .edge-label { fill: var(--muted); font-size: 11px; text-anchor: middle; }
+.edge-badge { fill: var(--panel); stroke: var(--border); }
+.edge-badge.bad { stroke: var(--bad); }
 
 .waterfall { display: flex; flex-direction: column; }
 .wf-row { display: grid; grid-template-columns: minmax(240px, 36%) 1fr 80px; align-items: center; gap: 0.5rem; border: 0; border-radius: 4px; padding: 0.2rem 0.3rem; text-align: left; background: transparent; }
 .wf-row:hover, .wf-row.selected { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .wf-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wf-track { position: relative; height: 14px; background: color-mix(in srgb, var(--muted) 12%, transparent); border-radius: 3px; }
+.wf-track { position: relative; overflow: hidden; height: 14px; background: color-mix(in srgb, var(--muted) 12%, transparent); border-radius: 3px; }
 .wf-bar { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--accent); }
 .wf-bar.client { background: #7c3aed; }
 .wf-bar.bad { background: var(--bad); }

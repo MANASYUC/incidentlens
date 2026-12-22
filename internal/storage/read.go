@@ -50,8 +50,15 @@ func (s *Store) Services(ctx context.Context, from, to time.Time) ([]ServiceSumm
 			er := float64(r.Errors) / float64(r.Requests)
 			r.ErrorRate = &er
 		}
-		if secs > 0 {
-			r.RPS = float64(r.Requests) / secs
+		// Divide by the time the service was actually observed in the
+		// range, so a service seen for 1 minute of a 15-minute range is not
+		// reported at a fifteenth of its real rate.
+		observed := secs
+		if since := to.Sub(r.FirstSeenAt).Seconds(); since > 0 && since < observed {
+			observed = max(since, WindowSize.Seconds())
+		}
+		if observed > 0 {
+			r.RPS = float64(r.Requests) / observed
 		}
 		out = append(out, r)
 	}

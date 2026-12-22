@@ -53,11 +53,17 @@ async function parse<T>(res: Response): Promise<T> {
   try {
     data = text ? JSON.parse(text) : null
   } catch {
-    throw new ApiError(res.status, 'bad_response', `API returned non-JSON (${res.status})`)
+    throw new ApiError(res.status, 'bad_response', unreachable(res.status) ?? `API returned non-JSON (HTTP ${res.status})`)
   }
   if (!res.ok) {
     const e = (data as ApiErrorBody | null)?.error
-    throw new ApiError(res.status, e?.code ?? 'error', e?.message ?? `HTTP ${res.status}`, (data as ApiErrorBody | null)?.request_id)
+    throw new ApiError(res.status, e?.code ?? 'error', e?.message ?? unreachable(res.status) ?? `HTTP ${res.status}`, (data as ApiErrorBody | null)?.request_id)
   }
   return data as T
+}
+
+// A gateway error with no API error body means the proxy could not reach the
+// API at all, which is worth saying in plain words.
+function unreachable(status: number): string | undefined {
+  return status === 502 || status === 504 ? `The API is not reachable (HTTP ${status})` : undefined
 }

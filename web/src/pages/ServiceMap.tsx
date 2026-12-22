@@ -10,8 +10,8 @@ type Graph = { nodes: string[]; edges: Edge[] }
 
 const W = 170
 const H = 54
-const GX = 110
-const GY = 40
+const GX = 150
+const GY = 56
 
 export function ServiceMap({ minutes, setMinutes }: { minutes: number; setMinutes: (m: number) => void }) {
   const graph = usePoll((signal) => apiGet<Graph>('/v1/services/graph', { minutes }, signal), [minutes])
@@ -40,6 +40,21 @@ export function ServiceMap({ minutes, setMinutes }: { minutes: number; setMinute
             maxRows = Math.max(maxRows, ns.length)
             ns.forEach((n, i) => pos.set(n, { x: 20 + d * (W + GX), y: 20 + i * (H + GY) }))
           }
+          // Spread each node's outgoing edges down its right side and incoming
+          // edges down its left side, so no two edges share an end point and
+          // each label gets its own row.
+          const port = (edges: Edge[], end: (e: Edge) => string, other: (e: Edge) => string) => {
+            const out = new Map<Edge, number>()
+            const groups = new Map<string, Edge[]>()
+            for (const e of edges) groups.set(end(e), [...(groups.get(end(e)) ?? []), e])
+            for (const [n, es] of groups) {
+              es.sort((p, q) => (pos.get(other(p))?.y ?? 0) - (pos.get(other(q))?.y ?? 0))
+              es.forEach((e, i) => out.set(e, (pos.get(n)?.y ?? 0) + (H * (i + 1)) / (es.length + 1)))
+            }
+            return out
+          }
+          const outY = port(g.edges, (e) => e.from, (e) => e.to)
+          const inY = port(g.edges, (e) => e.to, (e) => e.from)
           const width = 40 + cols.size * (W + GX) - GX
           const height = 40 + maxRows * (H + GY) - GY
           return (
@@ -54,19 +69,24 @@ export function ServiceMap({ minutes, setMinutes }: { minutes: number; setMinute
                   const a = pos.get(e.from)!
                   const b = pos.get(e.to)!
                   const x1 = a.x + W
-                  const y1 = a.y + H / 2
+                  const y1 = outY.get(e) ?? a.y + H / 2
                   const x2 = b.x
-                  const y2 = b.y + H / 2
+                  const y2 = inY.get(e) ?? b.y + H / 2
                   const bad = e.errors > 0
+                  const label = `${e.calls} · ${ms(e.p95_ms)}${bad ? ` · ${e.errors} err` : ''}`
                   return (
                     <a key={`${e.from}-${e.to}`} href={href(`traces/${e.sample_trace_id}`)}>
                       <title>{`${e.from} → ${e.to}: ${e.calls} calls, ${e.errors} errors, p95 ${ms(e.p95_ms)}. Click for a sample trace.`}</title>
                       <path d={`M${x1},${y1} C${x1 + GX / 2},${y1} ${x2 - GX / 2},${y2} ${x2},${y2}`}
                         className={`edge ${bad ? 'bad' : ''}`} markerEnd="url(#arrow)" />
-                      <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 6} className="edge-label">
-                        {e.calls} · {ms(e.p95_ms)}
-                        {bad ? ` · ${e.errors} err` : ''}
-                      </text>
+                      {/* The label is a small badge centred on the curve's midpoint.
+                          Its background hides the line underneath, so the two never
+                          fight for the same pixels. */}
+                      <g transform={`translate(${(x1 + x2) / 2},${(y1 + y2) / 2})`}>
+                        <rect x={-label.length * 3.3 - 6} y={-9} width={label.length * 6.6 + 12} height={18} rx={9}
+                          className={`edge-badge ${bad ? 'bad' : ''}`} />
+                        <text y={4} className="edge-label">{label}</text>
+                      </g>
                     </a>
                   )
                 })}
