@@ -71,3 +71,19 @@ flowchart LR
 - The worker runs `WORKER_CONCURRENCY` goroutines and a maintenance loop that fails exhausted
   jobs, prunes done jobs after 1 hour and raw telemetry after `RETENTION` (24h).
 - Endpoints: [api.md](api.md).
+
+## Incident detection (Phase 5)
+
+```mermaid
+flowchart LR
+    MW[(metric_windows)] -->|completed windows| D[detector loop in worker]
+    D -->|one tx per service| H[(service_health)]
+    D --> I[(incidents + incident_events)]
+    UI[dashboard / API] --> I
+    UI -->|POST /v1/demo/scenarios| C[scenario controller]
+    C -->|bounded fault, auto-expires| DEMO[demo services]
+    C --> R[(scenario_runs: ground truth)]
+```
+
+- Rules, deduplication and lifecycle: [ADR 0005](decisions/0005-incident-detection.md).
+- The detector runs every `DETECT_INTERVAL` (15 s) next to the ingestion workers.

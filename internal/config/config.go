@@ -30,6 +30,14 @@ type Config struct {
 	Retention time.Duration
 	// MaxPendingJobs bounds the ingestion queue.
 	MaxPendingJobs int
+	// Environment names this deployment in incident fingerprints, e.g. "prod".
+	Environment string
+	// DetectInterval is how often the incident detector evaluates services.
+	DetectInterval time.Duration
+	// DemoAdminToken guards the demo scenario endpoints. Empty disables them.
+	DemoAdminToken string
+	// Demo service base URLs the scenario controller may call.
+	DemoCheckoutURL, DemoPaymentURL, DemoInventoryURL, DemoTrafficURL string
 }
 
 // Load reads configuration from the environment, applying defaults.
@@ -43,12 +51,22 @@ func Load() (Config, error) {
 		WorkerConcurrency: 4,
 		Retention:         24 * time.Hour,
 		MaxPendingJobs:    10000,
+		Environment:       getenv("ENVIRONMENT", "local"),
+		DetectInterval:    15 * time.Second,
+		DemoAdminToken:    os.Getenv("DEMO_ADMIN_TOKEN"),
+		DemoCheckoutURL:   os.Getenv("DEMO_CHECKOUT_URL"),
+		DemoPaymentURL:    os.Getenv("DEMO_PAYMENT_URL"),
+		DemoInventoryURL:  os.Getenv("DEMO_INVENTORY_URL"),
+		DemoTrafficURL:    os.Getenv("DEMO_TRAFFIC_URL"),
 	}
 	var err error
 	if cfg.ShutdownTimeout, err = duration("SHUTDOWN_TIMEOUT", cfg.ShutdownTimeout); err != nil {
 		return Config{}, err
 	}
 	if cfg.Retention, err = duration("RETENTION", cfg.Retention); err != nil {
+		return Config{}, err
+	}
+	if cfg.DetectInterval, err = duration("DETECT_INTERVAL", cfg.DetectInterval); err != nil {
 		return Config{}, err
 	}
 	if cfg.WorkerConcurrency, err = integer("WORKER_CONCURRENCY", cfg.WorkerConcurrency, 1, 64); err != nil {

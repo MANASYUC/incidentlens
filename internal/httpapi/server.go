@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/MANASYUC/incidentlens/internal/incidents"
 	"github.com/MANASYUC/incidentlens/internal/queue"
+	"github.com/MANASYUC/incidentlens/internal/scenarios"
 	"github.com/MANASYUC/incidentlens/internal/storage"
 )
 
@@ -32,6 +34,12 @@ type Deps struct {
 	Store       *storage.Store
 	Queue       *queue.Queue
 	IngestToken string
+	// Incidents serves GET /v1/incidents.
+	Incidents *incidents.Store
+	// Scenarios serves the demo endpoints, guarded by DemoAdminToken.
+	// They are off unless both are set.
+	Scenarios      *scenarios.Controller
+	DemoAdminToken string
 	// Extra registers more routes (incidents, investigations, demo controls).
 	Extra []func(mux *http.ServeMux)
 }
@@ -72,6 +80,7 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("GET /v1/traces/{traceID}", s.handleTrace)
 		mux.HandleFunc("GET /v1/logs", s.handleLogs)
 	}
+	s.registerIncidents(mux)
 	for _, register := range s.deps.Extra {
 		register(mux)
 	}

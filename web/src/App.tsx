@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { apiGet } from './api/client'
 import type { HealthResponse } from './api/health'
 import { usePoll } from './api/usePoll'
+import { Demo } from './pages/Demo'
+import { IncidentDetail } from './pages/IncidentDetail'
+import { Incidents } from './pages/Incidents'
 import { Logs } from './pages/Logs'
 import { Overview } from './pages/Overview'
 import { ServiceMap } from './pages/ServiceMap'
@@ -11,9 +14,11 @@ import { href, useRoute } from './router'
 
 const NAV = [
   { path: '', label: 'Overview' },
+  { path: 'incidents', label: 'Incidents' },
   { path: 'map', label: 'Service map' },
   { path: 'traces', label: 'Traces' },
   { path: 'logs', label: 'Logs' },
+  { path: 'demo', label: 'Demo controls' },
 ]
 
 export default function App() {
@@ -30,6 +35,12 @@ export default function App() {
       break
     case 'traces':
       body = id ? <TraceDetail traceId={id} /> : <Traces {...page} />
+      break
+    case 'incidents':
+      body = id ? <IncidentDetail id={id} /> : <Incidents />
+      break
+    case 'demo':
+      body = <Demo />
       break
     case 'logs':
       body = <Logs {...page} />

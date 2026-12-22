@@ -37,6 +37,13 @@ Base URL: `http://localhost:8080`. All responses are JSON. Every response carrie
 | GET | `/v1/traces?service=&status=error&min_duration_ms=` | Trace summaries, newest first |
 | GET | `/v1/traces/{traceId}` | All spans, correlated logs, and `missing_parents` |
 | GET | `/v1/logs?service=&level=&trace_id=&q=` | `level` is a minimum; `q` is a substring match |
+| GET | `/v1/incidents?status=active\|open\|recovering\|resolved&limit=` | Newest first |
+| GET | `/v1/incidents/{id}` | Incident plus `events` (timeline with the window each was judged on), `related` (incidents sharing traces) and `sample_traces` |
+| GET | `/v1/demo/status` | Scenario catalog and recent runs. Only when `DEMO_ADMIN_TOKEN` is set |
+| POST | `/v1/demo/scenarios` | `{"scenario": "payment_db_slowdown", "duration_seconds": 180}` (max 600). Bearer `DEMO_ADMIN_TOKEN`. 201 with the run |
+| POST | `/v1/demo/reset` | Clears every fault and burst. Bearer `DEMO_ADMIN_TOKEN` |
+
+`/v1/services` rows also carry `health` (`healthy`, `degraded`, `no_data`, `unknown`), `health_reason` and `active_incident_id`.
 
 ## Telemetry batch (v1)
 

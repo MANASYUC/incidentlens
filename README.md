@@ -3,7 +3,7 @@
 An observability and AI-assisted incident investigation platform for distributed applications.
 A 30-day capstone: see [docs/project-scope.md](docs/project-scope.md) for the full plan.
 
-**Status:** Phases 1 to 4 of 8 are built, and IncidentLens accepts standard OpenTelemetry (OTLP) data.
+**Status:** Phases 1 to 5 of 8 are built, and IncidentLens accepts standard OpenTelemetry (OTLP) data.
 
 | Phase | What works |
 | --- | --- |
@@ -12,8 +12,9 @@ A 30-day capstone: see [docs/project-scope.md](docs/project-scope.md) for the fu
 | 3. Data plane | Telemetry ingestion, durable queue, worker pool, 30-second metrics, query API |
 | 4. Dashboard | Overview charts, service map, trace waterfall, log explorer |
 | OTLP | Any OpenTelemetry SDK or Collector can send traces and logs |
+| 5. Incidents | Rule-based detection with deduplication, service health, incident timeline, demo failure scenarios |
 
-Not built yet: incident detection (5) and AI investigation (6).
+Not built yet: AI investigation (6).
 
 ## Quick start
 
@@ -25,7 +26,7 @@ docker compose up --build
 
 | URL | What |
 | --- | --- |
-| http://localhost:5173 | Dashboard: overview, service map, traces, logs |
+| http://localhost:5173 | Dashboard: overview, incidents, service map, traces, logs, demo controls |
 | http://localhost:4318 | OTLP/HTTP receiver for your own apps (see below) |
 | http://localhost:8080/healthz | Liveness: the API process is up |
 | http://localhost:8080/readyz | Readiness: the API can reach PostgreSQL (503 if not) |
@@ -33,8 +34,12 @@ docker compose up --build
 | http://localhost:8080/v1/services/graph | Which service calls which |
 | http://localhost:8080/v1/traces | Recent traces; add an ID to open one |
 | http://localhost:8080/v1/ingestion | Queue depth and failed jobs |
+| http://localhost:8080/v1/incidents | Detected incidents; add an ID for the timeline |
 
 The demo traffic starts by itself, so the `/v1` pages fill within a minute.
+To see an incident, open **Demo controls** in the dashboard and start a scenario such as
+*Payment database slowdown*. Incidents open after about a minute and resolve on their own
+once the scenario ends. How detection works: [ADR 0005](docs/decisions/0005-incident-detection.md).
 See the [API reference](docs/api.md) for every endpoint and filter.
 
 ## Send telemetry from your own app
