@@ -57,6 +57,13 @@ func TestDetectorOpensUpdatesAndResolvesOneIncident(t *testing.T) {
 	if n != 1 || status != "resolved" || peak != 0.4 {
 		t.Fatalf("incidents=%d status=%s peak=%v, want 1 resolved 0.4", n, status, peak)
 	}
+	// The incident starts at the first unhealthy window (index 2), not the
+	// window that crossed the open threshold (index 3).
+	var first time.Time
+	_ = pool.QueryRow(ctx, `SELECT first_window FROM incidents`).Scan(&first)
+	if want := t0.Add(60 * time.Second); !first.Equal(want) {
+		t.Errorf("first_window = %s, want %s", first.UTC(), want)
+	}
 	rows, _ := pool.Query(ctx, `SELECT kind FROM incident_events ORDER BY recorded_at, event_id`)
 	var kinds []string
 	for rows.Next() {
