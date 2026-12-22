@@ -11,6 +11,19 @@ permissions:
 jobs:
   go:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test" --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      # Integration tests create a fresh database per test from this URL.
+      TEST_DATABASE_URL: postgres://test:test@localhost:5432/test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -46,8 +59,8 @@ jobs:
     needs: [go]
     steps:
       - uses: actions/checkout@v4
-      - name: Start database, migrations and API
-        run: docker compose up -d --build --wait api
+      - name: Start database, migrations, API and worker
+        run: docker compose up -d --build --wait api worker
       - name: Smoke test
         run: |
           for i in $(seq 1 30); do curl -fsS localhost:8080/healthz && break; sleep 1; done

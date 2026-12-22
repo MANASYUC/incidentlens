@@ -15,6 +15,8 @@ import (
 
 	"github.com/MANASYUC/incidentlens/internal/config"
 	"github.com/MANASYUC/incidentlens/internal/httpapi"
+	"github.com/MANASYUC/incidentlens/internal/queue"
+	"github.com/MANASYUC/incidentlens/internal/storage"
 )
 
 // version is overridden at build time with -ldflags "-X main.version=...".
@@ -38,21 +40,30 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	var db httpapi.Pinger
+	api := httpapi.NewServer(nil, logger, version)
 	if cfg.DatabaseURL != "" {
 		pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 		if err != nil {
 			return err
 		}
 		defer pool.Close()
-		db = pool
+		q := queue.New(pool)
+		q.MaxPending = cfg.MaxPendingJobs
+		api = httpapi.NewServer(pool, logger, version).WithDeps(httpapi.Deps{
+			Store:       storage.New(pool),
+			Queue:       q,
+			IngestToken: cfg.IngestToken,
+		})
+		if cfg.IngestToken == "" {
+			logger.Warn("INGEST_TOKEN not set; telemetry ingestion accepts unauthenticated requests")
+		}
 	} else {
-		logger.Warn("DATABASE_URL not set; /readyz will report database as not_configured")
+		logger.Warn("DATABASE_URL not set; only /healthz and /readyz are served")
 	}
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewServer(db, logger, version).Routes(),
+		Handler:           api.Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

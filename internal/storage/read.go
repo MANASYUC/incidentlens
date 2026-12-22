@@ -1,0 +1,429 @@
+package storage
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+)
+
+// ServiceSummary is one row of GET /v1/services.
+type ServiceSummary struct {
+	Name         string     `json:"name"`
+	FirstSeenAt  time.Time  `json:"first_seen_at"`
+	LastSpanAt   *time.Time `json:"last_span_at"`
+	Requests     int        `json:"requests"`
+	Errors       int        `json:"errors"`
+	ErrorRate    *float64   `json:"error_rate"`
+	RPS          float64    `json:"rps"`
+	P95Ms        *float64   `json:"p95_ms"`
+	Instrumented bool       `json:"instrumented"`
+}
+
+// Services summarizes each service's inbound requests over [from, to).
+// p95 is computed from raw span durations in the range, never by
+// averaging per-window percentiles.
+func (s *Store) Services(ctx context.Context, from, to time.Time) ([]ServiceSummary, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT sv.name, sv.first_seen_at,
+		       (SELECT max(start_time) FROM spans x WHERE x.service_id = sv.service_id) AS last_span,
+		       count(sp.*) AS requests,
+		       count(sp.*) FILTER (WHERE sp.status = 'error') AS errors,
+		       percentile_cont(0.95) WITHIN GROUP (ORDER BY sp.duration_ms) AS p95,
+		       EXISTS (SELECT 1 FROM spans x WHERE x.service_id = sv.service_id) AS instrumented
+		FROM services sv
+		LEFT JOIN spans sp ON sp.service_id = sv.service_id AND sp.kind = 'server'
+		                  AND sp.start_time >= $1 AND sp.start_time < $2
+		GROUP BY sv.service_id
+		ORDER BY sv.name`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	secs := to.Sub(from).Seconds()
+	out := []ServiceSummary{}
+	for rows.Next() {
+		var r ServiceSummary
+		if err := rows.Scan(&r.Name, &r.FirstSeenAt, &r.LastSpanAt, &r.Requests, &r.Errors, &r.P95Ms, &r.Instrumented); err != nil {
+			return nil, err
+		}
+		if r.Requests > 0 {
+			er := float64(r.Errors) / float64(r.Requests)
+			r.ErrorRate = &er
+		}
+		if secs > 0 {
+			r.RPS = float64(r.Requests) / secs
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Edge is one observed caller → callee relationship.
+type Edge struct {
+	From   string   `json:"from"`
+	To     string   `json:"to"`
+	Calls  int      `json:"calls"`
+	Errors int      `json:"errors"`
+	P95Ms  *float64 `json:"p95_ms"`
+	// SampleTraceID is one trace that proves this edge exists.
+	SampleTraceID string `json:"sample_trace_id"`
+}
+
+// Graph returns edges from client spans that named a peer in [from, to).
+func (s *Store) Graph(ctx context.Context, from, to time.Time) ([]Edge, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT sv.name, sp.peer_service, count(*),
+		       count(*) FILTER (WHERE sp.status = 'error'),
+		       percentile_cont(0.95) WITHIN GROUP (ORDER BY sp.duration_ms),
+		       max(sp.trace_id)
+		FROM spans sp JOIN services sv USING (service_id)
+		WHERE sp.kind = 'client' AND sp.peer_service IS NOT NULL
+		  AND sp.start_time >= $1 AND sp.start_time < $2
+		GROUP BY sv.name, sp.peer_service
+		ORDER BY sv.name, sp.peer_service`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Edge{}
+	for rows.Next() {
+		var e Edge
+		if err := rows.Scan(&e.From, &e.To, &e.Calls, &e.Errors, &e.P95Ms, &e.SampleTraceID); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// MetricWindow is one 30-second aggregate.
+type MetricWindow struct {
+	ID           string    `json:"id"`
+	Service      string    `json:"service"`
+	WindowStart  time.Time `json:"window_start"`
+	RequestCount int       `json:"request_count"`
+	ErrorCount   int       `json:"error_count"`
+	ErrorRate    float64   `json:"error_rate"`
+	RPS          float64   `json:"rps"`
+	P50Ms        *float64  `json:"p50_ms"`
+	P95Ms        *float64  `json:"p95_ms"`
+}
+
+// Metrics returns windows in [from, to), optionally for one service.
+func (s *Store) Metrics(ctx context.Context, service string, from, to time.Time) ([]MetricWindow, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT sv.name, mw.window_start, mw.request_count, mw.error_count, mw.p50_ms, mw.p95_ms
+		FROM metric_windows mw JOIN services sv USING (service_id)
+		WHERE mw.window_start >= $1 AND mw.window_start < $2
+		  AND ($3 = '' OR sv.name = $3)
+		ORDER BY sv.name, mw.window_start`, from, to, service)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MetricWindow{}
+	for rows.Next() {
+		var m MetricWindow
+		if err := rows.Scan(&m.Service, &m.WindowStart, &m.RequestCount, &m.ErrorCount, &m.P50Ms, &m.P95Ms); err != nil {
+			return nil, err
+		}
+		m.ID = MetricEvidenceID(m.Service, m.WindowStart)
+		if m.RequestCount > 0 {
+			m.ErrorRate = float64(m.ErrorCount) / float64(m.RequestCount)
+		}
+		m.RPS = float64(m.RequestCount) / WindowSize.Seconds()
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// MetricEvidenceID is a stable ID for a metric window, used in AI evidence.
+func MetricEvidenceID(service string, start time.Time) string {
+	return "metric:" + service + "@" + start.UTC().Format(time.RFC3339)
+}
+
+// Cursor marks the last row of a page. ID breaks ties, because many rows can
+// share one timestamp and a time-only cursor would skip the rest of them.
+type Cursor struct {
+	Time time.Time
+	ID   string
+}
+
+// args returns the cursor as two nullable SQL parameters.
+func (c *Cursor) args() (*time.Time, *string) {
+	if c == nil {
+		return nil, nil
+	}
+	return &c.Time, &c.ID
+}
+
+// TraceSummary is one row of GET /v1/traces.
+type TraceSummary struct {
+	TraceID     string    `json:"trace_id"`
+	RootService string    `json:"root_service"`
+	RootOp      string    `json:"root_operation"`
+	StartTime   time.Time `json:"start_time"`
+	DurationMs  float64   `json:"duration_ms"`
+	SpanCount   int       `json:"span_count"`
+	Services    []string  `json:"services"`
+	HasError    bool      `json:"has_error"`
+	// Complete is false when a span references a parent that never arrived.
+	Complete bool `json:"complete"`
+}
+
+// TraceFilter narrows GET /v1/traces.
+type TraceFilter struct {
+	From, To      time.Time
+	Service       string
+	ErrorsOnly    bool
+	MinDurationMs float64
+	Before        *Cursor // keyset cursor: traces after this one in the list
+	Limit         int
+}
+
+// Traces lists traces newest first, using keyset pagination on
+// (start time, trace ID).
+func (s *Store) Traces(ctx context.Context, f TraceFilter) ([]TraceSummary, error) {
+	beforeTime, beforeID := f.Before.args()
+	rows, err := s.pool.Query(ctx, `
+		WITH t AS (
+		    SELECT trace_id FROM spans
+		    WHERE start_time >= $1 AND start_time < $2
+		    GROUP BY trace_id
+		)
+		SELECT sp.trace_id,
+		       (array_agg(sv.name ORDER BY sp.parent_span_id NULLS FIRST, sp.start_time))[1],
+		       (array_agg(sp.operation ORDER BY sp.parent_span_id NULLS FIRST, sp.start_time))[1],
+		       min(sp.start_time),
+		       EXTRACT(EPOCH FROM max(sp.end_time) - min(sp.start_time)) * 1000,
+		       count(*),
+		       array_agg(DISTINCT sv.name),
+		       bool_or(sp.status = 'error'),
+		       bool_and(sp.parent_span_id IS NULL OR EXISTS (
+		           SELECT 1 FROM spans p WHERE p.trace_id = sp.trace_id AND p.span_id = sp.parent_span_id))
+		FROM t JOIN spans sp USING (trace_id) JOIN services sv USING (service_id)
+		GROUP BY sp.trace_id
+		HAVING ($3 = '' OR $3 = ANY (array_agg(sv.name)))
+		   AND (NOT $4 OR bool_or(sp.status = 'error'))
+		   AND EXTRACT(EPOCH FROM max(sp.end_time) - min(sp.start_time)) * 1000 >= $5
+		   AND ($6::timestamptz IS NULL OR (min(sp.start_time), sp.trace_id) < ($6, $7::text))
+		ORDER BY min(sp.start_time) DESC, sp.trace_id DESC
+		LIMIT $8`, f.From, f.To, f.Service, f.ErrorsOnly, f.MinDurationMs, beforeTime, beforeID, f.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []TraceSummary{}
+	for rows.Next() {
+		var t TraceSummary
+		if err := rows.Scan(&t.TraceID, &t.RootService, &t.RootOp, &t.StartTime, &t.DurationMs,
+			&t.SpanCount, &t.Services, &t.HasError, &t.Complete); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// SpanRow is a stored span.
+type SpanRow struct {
+	ID           string            `json:"id"`
+	TraceID      string            `json:"trace_id"`
+	SpanID       string            `json:"span_id"`
+	ParentSpanID *string           `json:"parent_span_id"`
+	Service      string            `json:"service"`
+	Operation    string            `json:"operation"`
+	Kind         string            `json:"kind"`
+	StartTime    time.Time         `json:"start_time"`
+	EndTime      time.Time         `json:"end_time"`
+	DurationMs   float64           `json:"duration_ms"`
+	Status       string            `json:"status"`
+	HTTPStatus   *int              `json:"http_status"`
+	PeerService  *string           `json:"peer_service"`
+	Attributes   map[string]string `json:"attributes,omitempty"`
+}
+
+// SpanEvidenceID is a stable ID for a span, used in AI evidence.
+func SpanEvidenceID(traceID, spanID string) string { return "span:" + traceID + ":" + spanID }
+
+// LogRow is a stored log event.
+type LogRow struct {
+	ID         string            `json:"id"`
+	EventID    string            `json:"event_id"`
+	RecordedAt time.Time         `json:"recorded_at"`
+	Service    string            `json:"service"`
+	Level      string            `json:"level"`
+	Message    string            `json:"message"`
+	TraceID    *string           `json:"trace_id"`
+	SpanID     *string           `json:"span_id"`
+	Attributes map[string]string `json:"attributes,omitempty"`
+}
+
+// LogEvidenceID is a stable ID for a log, used in AI evidence.
+func LogEvidenceID(eventID string) string { return "log:" + eventID }
+
+// Trace is a full trace with its correlated logs.
+type Trace struct {
+	TraceID string    `json:"trace_id"`
+	Spans   []SpanRow `json:"spans"`
+	Logs    []LogRow  `json:"logs"`
+	// MissingParents lists parent span IDs referenced but never received.
+	MissingParents []string `json:"missing_parents"`
+}
+
+const spanCols = `sp.trace_id, sp.span_id, sp.parent_span_id, sv.name, sp.operation, sp.kind,
+	sp.start_time, sp.end_time, sp.duration_ms, sp.status, sp.http_status, sp.peer_service, sp.attributes`
+
+func scanSpan(row interface{ Scan(...any) error }) (SpanRow, error) {
+	var r SpanRow
+	var attrs []byte
+	err := row.Scan(&r.TraceID, &r.SpanID, &r.ParentSpanID, &r.Service, &r.Operation, &r.Kind,
+		&r.StartTime, &r.EndTime, &r.DurationMs, &r.Status, &r.HTTPStatus, &r.PeerService, &attrs)
+	if err == nil && len(attrs) > 0 {
+		_ = json.Unmarshal(attrs, &r.Attributes)
+	}
+	r.ID = SpanEvidenceID(r.TraceID, r.SpanID)
+	return r, err
+}
+
+const logCols = `l.event_id, l.recorded_at, sv.name, l.level, l.message, l.trace_id, l.span_id, l.attributes`
+
+func scanLog(row interface{ Scan(...any) error }) (LogRow, error) {
+	var r LogRow
+	var attrs []byte
+	err := row.Scan(&r.EventID, &r.RecordedAt, &r.Service, &r.Level, &r.Message, &r.TraceID, &r.SpanID, &attrs)
+	if err == nil && len(attrs) > 0 {
+		_ = json.Unmarshal(attrs, &r.Attributes)
+	}
+	r.ID = LogEvidenceID(r.EventID)
+	return r, err
+}
+
+// TraceByID returns the spans and logs of one trace, or nil if unknown.
+func (s *Store) TraceByID(ctx context.Context, traceID string) (*Trace, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+spanCols+`
+		FROM spans sp JOIN services sv USING (service_id)
+		WHERE sp.trace_id = $1 ORDER BY sp.start_time LIMIT 1000`, traceID)
+	if err != nil {
+		return nil, err
+	}
+	t := &Trace{TraceID: traceID, Spans: []SpanRow{}, Logs: []LogRow{}, MissingParents: []string{}}
+	have := map[string]bool{}
+	for rows.Next() {
+		r, err := scanSpan(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		have[r.SpanID] = true
+		t.Spans = append(t.Spans, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(t.Spans) == 0 {
+		return nil, nil
+	}
+	for _, sp := range t.Spans {
+		if sp.ParentSpanID != nil && !have[*sp.ParentSpanID] {
+			t.MissingParents = append(t.MissingParents, *sp.ParentSpanID)
+		}
+	}
+	t.Logs, err = s.Logs(ctx, LogFilter{TraceID: traceID, From: time.Unix(0, 0), To: time.Now().Add(time.Hour), Limit: 500, Ascending: true})
+	return t, err
+}
+
+// LogFilter narrows GET /v1/logs.
+type LogFilter struct {
+	From, To  time.Time
+	Service   string
+	Level     string // minimum level: debug < info < warn < error
+	TraceID   string
+	Query     string  // case-insensitive substring of message
+	Before    *Cursor // keyset cursor; only valid newest first
+	Limit     int
+	Ascending bool
+}
+
+// Logs lists logs newest first (or oldest first if Ascending).
+func (s *Store) Logs(ctx context.Context, f LogFilter) ([]LogRow, error) {
+	order := "DESC"
+	if f.Ascending {
+		order = "ASC"
+	}
+	beforeTime, beforeID := f.Before.args()
+	rows, err := s.pool.Query(ctx, `SELECT `+logCols+`
+		FROM logs l JOIN services sv USING (service_id)
+		WHERE l.recorded_at >= $1 AND l.recorded_at < $2
+		  AND ($3 = '' OR sv.name = $3)
+		  AND ($4 = '' OR array_position(ARRAY['debug','info','warn','error'], l.level)
+		                  >= array_position(ARRAY['debug','info','warn','error'], $4))
+		  AND ($5 = '' OR l.trace_id = $5)
+		  AND ($6 = '' OR l.message ILIKE '%' || $6 || '%')
+		  AND ($7::timestamptz IS NULL OR (l.recorded_at, l.event_id) < ($7, $8::text))
+		ORDER BY l.recorded_at `+order+`, l.event_id `+order+`
+		LIMIT $9`, f.From, f.To, f.Service, f.Level, f.TraceID, escapeLike(f.Query), beforeTime, beforeID, f.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []LogRow{}
+	for rows.Next() {
+		r, err := scanLog(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func escapeLike(s string) string {
+	r := make([]rune, 0, len(s))
+	for _, c := range s {
+		if c == '%' || c == '_' || c == '\\' {
+			r = append(r, '\\')
+		}
+		r = append(r, c)
+	}
+	return string(r)
+}
+
+// SpansFilter narrows span searches used by evidence retrieval.
+type SpansFilter struct {
+	From, To   time.Time
+	Service    string
+	Kind       string
+	ErrorsOnly bool
+	OrderBy    string // "duration" or "time"
+	Limit      int
+}
+
+// Spans returns spans matching f.
+func (s *Store) Spans(ctx context.Context, f SpansFilter) ([]SpanRow, error) {
+	order := "sp.start_time DESC"
+	if f.OrderBy == "duration" {
+		order = "sp.duration_ms DESC"
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+spanCols+`
+		FROM spans sp JOIN services sv USING (service_id)
+		WHERE sp.start_time >= $1 AND sp.start_time < $2
+		  AND ($3 = '' OR sv.name = $3)
+		  AND ($4 = '' OR sp.kind = $4)
+		  AND (NOT $5 OR sp.status = 'error')
+		ORDER BY `+order+` LIMIT $6`, f.From, f.To, f.Service, f.Kind, f.ErrorsOnly, f.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SpanRow{}
+	for rows.Next() {
+		r, err := scanSpan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

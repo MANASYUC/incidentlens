@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/MANASYUC/incidentlens/internal/queue"
+	"github.com/MANASYUC/incidentlens/internal/storage"
 )
 
 // Pinger is anything that can check a dependency is reachable.
@@ -20,11 +23,28 @@ type Server struct {
 	db      Pinger // may be nil when no database is configured
 	logger  *slog.Logger
 	version string
+	deps    Deps
+}
+
+// Deps are the optional dependencies of the data-plane endpoints. Routes
+// whose dependency is missing are not registered.
+type Deps struct {
+	Store       *storage.Store
+	Queue       *queue.Queue
+	IngestToken string
+	// Extra registers more routes (incidents, investigations, demo controls).
+	Extra []func(mux *http.ServeMux)
 }
 
 // NewServer builds a Server. db may be nil.
 func NewServer(db Pinger, logger *slog.Logger, version string) *Server {
 	return &Server{db: db, logger: logger, version: version}
+}
+
+// WithDeps attaches data-plane dependencies.
+func (s *Server) WithDeps(d Deps) *Server {
+	s.deps = d
+	return s
 }
 
 // HealthResponse is the JSON body returned by the health endpoints.
@@ -40,7 +60,22 @@ func (s *Server) Routes() http.Handler {
 	// Go 1.22+ ServeMux supports method and path patterns directly.
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /readyz", s.handleReady)
-	return s.logRequests(mux)
+	if s.deps.Queue != nil {
+		mux.Handle("POST /v1/telemetry/batches", s.requireIngestToken(http.HandlerFunc(s.handleIngest)))
+		mux.HandleFunc("GET /v1/ingestion", s.handleIngestionStats)
+	}
+	if s.deps.Store != nil {
+		mux.HandleFunc("GET /v1/services", s.handleServices)
+		mux.HandleFunc("GET /v1/services/graph", s.handleGraph)
+		mux.HandleFunc("GET /v1/metrics", s.handleMetrics)
+		mux.HandleFunc("GET /v1/traces", s.handleTraces)
+		mux.HandleFunc("GET /v1/traces/{traceID}", s.handleTrace)
+		mux.HandleFunc("GET /v1/logs", s.handleLogs)
+	}
+	for _, register := range s.deps.Extra {
+		register(mux)
+	}
+	return s.requestID(s.logRequests(mux))
 }
 
 // handleHealth reports that the process is up. It never touches
@@ -91,6 +126,7 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 		s.logger.Info("request",
+			"request_id", w.Header().Get("X-Request-ID"),
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", rec.status,
