@@ -54,9 +54,20 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20dev-ingest-token"   # 
 export OTEL_SERVICE_NAME=my-service
 ```
 
-Traces and logs are accepted (protobuf or JSON, gzip optional). Set `peer.service` on client
-spans, or the standard `db.system` / `server.address` attributes, to get edges on the service map.
-Details: [ADR 0004](docs/decisions/0004-otlp-ingestion.md).
+Traces and logs are accepted (protobuf or JSON, gzip optional). Service-map edges come from
+trace context: a call to another instrumented service is drawn to that service automatically.
+For uninstrumented dependencies (databases, third-party APIs) set `peer.service`, `db.system`
+or `server.address` on the client span. Details: [ADR 0004](docs/decisions/0004-otlp-ingestion.md).
+
+**Through an OpenTelemetry Collector** (gRPC or HTTP from your apps, any language):
+[examples/otel-collector](examples/otel-collector) has a Collector config and a Python app.
+CI runs it on every change:
+
+```sh
+docker compose -f compose.yaml -f examples/otel-collector/compose.yaml up -d --build
+pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-grpc
+examples/otel-collector/check.sh   # sends 40 Python traces via the Collector and checks them
+```
 
 Useful commands (see the [Makefile](Makefile)):
 

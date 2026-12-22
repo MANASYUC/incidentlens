@@ -1,0 +1,16 @@
+# Adds an OpenTelemetry Collector in front of IncidentLens:
+#   docker compose -f compose.yaml -f examples/otel-collector/compose.yaml up -d
+# Then point any app at localhost:14317 (gRPC) or localhost:14318 (HTTP).
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    environment:
+      INCIDENTLENS_ENDPOINT: http://api:4318
+      INGEST_TOKEN: ${INGEST_TOKEN:-dev-ingest-token}
+    volumes:
+      - ./examples/otel-collector/collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "14317:4317"
+      - "14318:4318"
+    depends_on: [api]

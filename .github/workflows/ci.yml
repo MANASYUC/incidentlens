@@ -73,3 +73,25 @@ jobs:
       - name: Stop
         if: always()
         run: docker compose down --volumes
+
+  collector:
+    # A non-Go app (Python, official OpenTelemetry SDK, OTLP/gRPC) reporting
+    # through an OpenTelemetry Collector, as a real deployment would.
+    runs-on: ubuntu-latest
+    needs: [go]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install "opentelemetry-sdk>=1.46" "opentelemetry-exporter-otlp-proto-grpc>=1.46"
+      - name: Start IncidentLens and the Collector
+        run: docker compose -f compose.yaml -f examples/otel-collector/compose.yaml up -d --build --wait api worker otel-collector
+      - name: Send and check
+        run: examples/otel-collector/check.sh
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f compose.yaml -f examples/otel-collector/compose.yaml logs --tail 200
+      - name: Stop
+        if: always()
+        run: docker compose -f compose.yaml -f examples/otel-collector/compose.yaml down --volumes

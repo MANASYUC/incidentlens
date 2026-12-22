@@ -1,0 +1,26 @@
+# OpenTelemetry Collector that forwards traces and logs to IncidentLens.
+# Apps send OTLP (gRPC 4317 or HTTP 4318) to the Collector as usual; the
+# Collector batches, compresses and exports over OTLP/HTTP with the token.
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+
+processors:
+  batch: {}
+
+exporters:
+  otlphttp/incidentlens:
+    endpoint: ${env:INCIDENTLENS_ENDPOINT}
+    compression: gzip
+    headers:
+      Authorization: Bearer ${env:INGEST_TOKEN}
+    # IncidentLens answers 503 + Retry-After when its queue is full;
+    # the Collector retries with backoff.
+    retry_on_failure: { enabled: true }
+
+service:
+  pipelines:
+    traces: { receivers: [otlp], processors: [batch], exporters: [otlphttp/incidentlens] }
+    logs: { receivers: [otlp], processors: [batch], exporters: [otlphttp/incidentlens] }
