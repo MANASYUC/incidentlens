@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/MANASYUC/incidentlens/internal/incidents"
+	"github.com/MANASYUC/incidentlens/internal/investigate"
 	"github.com/MANASYUC/incidentlens/internal/scenarios"
 	"github.com/MANASYUC/incidentlens/internal/testdb"
 )
@@ -24,6 +25,7 @@ func TestIncidentAndDemoEndpoints(t *testing.T) {
 	defer demo.Close()
 	h := NewServer(pool, logger, "test").WithDeps(Deps{
 		Incidents: incidents.NewStore(pool),
+		Evidence:  investigate.NewCollector(pool, incidents.DefaultRules()),
 		Scenarios: &scenarios.Controller{Pool: pool, Targets: scenarios.Targets{
 			Checkout: demo.URL, Payment: demo.URL, Inventory: demo.URL, Traffic: demo.URL, AdminToken: "demo-tok"}},
 		DemoAdminToken: "demo-tok",
@@ -38,6 +40,19 @@ func TestIncidentAndDemoEndpoints(t *testing.T) {
 		return rec
 	}
 
+	// An incident with no telemetry behind it: the report is inconclusive
+	// rather than an error.
+	if _, err := pool.Exec(t.Context(), `
+		WITH s AS (INSERT INTO services (name) VALUES ('payment') RETURNING service_id)
+		INSERT INTO incidents (incident_id, fingerprint, service_id, status, title, opened_at, updated_at, first_window, last_window)
+		SELECT 7, 'x:payment:health', service_id, 'open', 'payment degraded', now(), now(), now(), now() FROM s`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do("GET", "/v1/incidents/7/report", "", ""); rec.Code != 200 ||
+		!strings.Contains(rec.Body.String(), `"inconclusive":true`) || !strings.Contains(rec.Body.String(), `"problems":[]`) {
+		t.Errorf("report for an incident without telemetry = %d %s", rec.Code, rec.Body)
+	}
+
 	for _, c := range []struct {
 		method, path, token, body string
 		want                      int
@@ -47,6 +62,8 @@ func TestIncidentAndDemoEndpoints(t *testing.T) {
 		{"GET", "/v1/incidents?status=bogus", "", "", 400},
 		{"GET", "/v1/incidents/42", "", "", 404},
 		{"GET", "/v1/incidents/abc", "", "", 400},
+		{"GET", "/v1/incidents/42/report", "", "", 404},
+		{"GET", "/v1/incidents/0/report", "", "", 400},
 		{"GET", "/v1/demo/status", "", "", 200},
 		{"POST", "/v1/demo/scenarios", "", `{"scenario":"payment_outage"}`, 401},
 		{"POST", "/v1/demo/scenarios", "wrong", `{"scenario":"payment_outage"}`, 401},

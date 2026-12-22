@@ -6,11 +6,13 @@ import { Loadable, PageHeader } from '../components/Status'
 import { ms } from '../format'
 import { LogTable } from '../components/LogTable'
 import { order, timeline } from '../lib/trace'
-import { href } from '../router'
+import { href, useRoute } from '../router'
 
 export function TraceDetail({ traceId }: { traceId: string }) {
   const trace = usePoll((signal) => apiGet<Trace>(`/v1/traces/${traceId}`, undefined, signal), [traceId], 0)
-  const [selected, setSelected] = useState<string>()
+  // ?span= preselects a span, so evidence links land on the cited call.
+  const route = useRoute()
+  const [selected, setSelected] = useState<string | undefined>(route.query.get('span') ?? undefined)
 
   return (
     <>

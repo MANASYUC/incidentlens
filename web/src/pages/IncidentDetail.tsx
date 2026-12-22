@@ -8,6 +8,7 @@ import { Loadable, PageHeader } from '../components/Status'
 import { ms, pct, shortId, time, windowLabel } from '../format'
 import { axisProps, legendProps, tooltipProps } from '../components/chart'
 import { duration, metricRange } from '../lib/incidents'
+import { Investigation } from '../components/Investigation'
 import { href } from '../router'
 
 export function IncidentDetail({ id }: { id: string }) {
@@ -42,6 +43,8 @@ function Body({ d }: { d: Detail }) {
           incident instead of opening new ones.
         </p>
       </section>
+
+      <Investigation id={d.incident_id} active={d.status !== 'resolved'} />
 
       <MetricsChart d={d} />
 

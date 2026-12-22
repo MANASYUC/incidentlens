@@ -102,6 +102,19 @@ test('a payment outage is stored, explorable, and opens then resolves an inciden
     await expect(page.getByRole('heading', { name: /payment degraded/ })).toBeVisible()
     await expect(page.locator('td .pill', { hasText: 'opened' })).toBeVisible()
     await expect(page.getByText(/shared traces/).first()).toBeVisible() // related checkout incident
+
+    // The evidence-only report places the errors inside payment, cites
+    // records that exist, and its trace links open the cited span.
+    const inv = page.getByRole('region', { name: 'Investigation' })
+    await expect(inv.locator('.report-summary')).toContainText(/payment's errors most likely start inside payment itself/)
+    const rep = await get<{ problems: unknown[]; report: { hypotheses: { evidence_ids: string[] }[] } }>(
+      request, `/v1/incidents/${incidentId}/report`)
+    expect(rep.problems).toEqual([])
+    expect(rep.report.hypotheses[0].evidence_ids.length).toBeGreaterThan(0)
+    await inv.locator('a.cite', { hasText: /^trace / }).first().click()
+    await expect(page).toHaveURL(/#\/traces\/[0-9a-f]{32}\?span=/)
+    await expect(page.locator('.wf-row.selected')).toBeVisible()
+    await page.goto(`/#/incidents/${incidentId}`)
   })
 
   await test.step('after reset the incident recovers and resolves', async () => {
