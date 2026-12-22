@@ -20,6 +20,7 @@ import (
 	sdkresource "go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
+	collogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 
 	"github.com/MANASYUC/incidentlens/internal/telemetry"
 )
@@ -182,3 +183,56 @@ func gzipZeros(n int) []byte {
 }
 
 func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
+
+func TestOneBadSpanIsRejectedNotTheWholeExport(t *testing.T) {
+	q, srv := newServer(t)
+	now := time.Now().UnixNano()
+	span := func(id string, start, end int64) string {
+		return `{"traceId":"5b8efff798038103d269b633813fc60c","spanId":"` + id + `","name":"GET /x","kind":2,
+		  "startTimeUnixNano":"` + itoa(start) + `","endTimeUnixNano":"` + itoa(end) + `"}`
+	}
+	body := `{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"web"}}]},
+	  "scopeSpans":[{"spans":[` + span("eee19b7ec3c1b174", now, now+1e6) + `,` +
+		span("eee19b7ec3c1b175", now, now-1e6) + `]}]}]}` // second one ends before it starts
+	resp, err := http.Post(srv.URL+"/v1/traces", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d: %s", resp.StatusCode, b)
+	}
+	var out struct {
+		PartialSuccess struct {
+			RejectedSpans string `json:"rejectedSpans"`
+			ErrorMessage  string `json:"errorMessage"`
+		} `json:"partialSuccess"`
+	}
+	_ = json.Unmarshal(b, &out)
+	if out.PartialSuccess.RejectedSpans != "1" || !strings.Contains(out.PartialSuccess.ErrorMessage, "end_time") {
+		t.Errorf("partial success = %+v (body %s)", out.PartialSuccess, b)
+	}
+	if got := q.spans(); len(got) != 1 || got[0].SpanID != "eee19b7ec3c1b174" {
+		t.Errorf("stored spans = %+v, want only the valid one", got)
+	}
+}
+
+func TestLogEventIDIsStableWithManyAttributes(t *testing.T) {
+	now := time.Now().UnixNano()
+	body := `{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"billing"}}]},
+	  "scopeLogs":[{"logRecords":[{"timeUnixNano":"` + itoa(now) + `","severityNumber":9,"body":{"stringValue":"paid"},
+	  "attributes":[{"key":"a","value":{"stringValue":"1"}},{"key":"b","value":{"stringValue":"2"}},
+	  {"key":"c","value":{"stringValue":"3"}},{"key":"d","value":{"stringValue":"4"}}]}]}]}]}`
+	ids := map[string]bool{}
+	for range 30 {
+		req := &collogs.ExportLogsServiceRequest{}
+		if err := unmarshal([]byte(body), true, req); err != nil {
+			t.Fatal(err)
+		}
+		logs, _ := ConvertLogs(req)
+		ids[logs[0].EventID] = true
+	}
+	if len(ids) != 1 {
+		t.Fatalf("one record produced %d different event IDs", len(ids))
+	}
+}

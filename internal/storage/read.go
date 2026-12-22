@@ -82,7 +82,8 @@ type Edge struct {
 	Calls  int      `json:"calls"`
 	Errors int      `json:"errors"`
 	P95Ms  *float64 `json:"p95_ms"`
-	// SampleTraceID is one trace that proves this edge exists.
+	// SampleTraceID is one trace that proves this edge exists: the most
+	// recent failing call when Errors > 0, otherwise the most recent call.
 	SampleTraceID string `json:"sample_trace_id"`
 }
 
@@ -92,7 +93,9 @@ func (s *Store) Graph(ctx context.Context, from, to time.Time) ([]Edge, error) {
 		SELECT sv.name, sp.peer_service, count(*),
 		       count(*) FILTER (WHERE sp.status = 'error'),
 		       percentile_cont(0.95) WITHIN GROUP (ORDER BY sp.duration_ms),
-		       max(sp.trace_id)
+		       -- The sample should show what the edge's colour claims: the most
+		       -- recent failing call if there was one, else the most recent call.
+		       (array_agg(sp.trace_id ORDER BY sp.status = 'error' DESC, sp.start_time DESC))[1]
 		FROM spans sp JOIN services sv USING (service_id)
 		WHERE sp.kind = 'client' AND sp.peer_service IS NOT NULL
 		  AND sp.start_time >= $1 AND sp.start_time < $2
