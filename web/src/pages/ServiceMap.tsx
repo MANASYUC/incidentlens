@@ -94,7 +94,7 @@ export function ServiceMap({ minutes, setMinutes }: { minutes: number; setMinute
                   const p = pos.get(n)!
                   const s = health.get(n)
                   const er = s?.error_rate ?? 0
-                  const cls = !s?.instrumented ? 'node dep' : er > 0.05 ? 'node bad' : er > 0 ? 'node warn' : 'node ok'
+                  const cls = !s?.instrumented ? 'node dep' : s.health === 'degraded' || er > 0.05 ? 'node bad' : er > 0 ? 'node warn' : 'node ok'
                   return (
                     <g key={n} transform={`translate(${p.x},${p.y})`}>
                       <rect width={W} height={H} rx={8} className={cls} />

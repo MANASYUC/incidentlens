@@ -17,6 +17,12 @@ type ServiceSummary struct {
 	RPS          float64    `json:"rps"`
 	P95Ms        *float64   `json:"p95_ms"`
 	Instrumented bool       `json:"instrumented"`
+	// Health is the detector's verdict: healthy, degraded, no_data, or
+	// unknown before the detector has judged the service.
+	Health       string  `json:"health"`
+	HealthReason *string `json:"health_reason"`
+	// ActiveIncidentID is the service's open or recovering incident, if any.
+	ActiveIncidentID *int64 `json:"active_incident_id"`
 }
 
 // Services summarizes each service's inbound requests over [from, to).
@@ -29,7 +35,11 @@ func (s *Store) Services(ctx context.Context, from, to time.Time) ([]ServiceSumm
 		       count(sp.*) AS requests,
 		       count(sp.*) FILTER (WHERE sp.status = 'error') AS errors,
 		       percentile_cont(0.95) WITHIN GROUP (ORDER BY sp.duration_ms) AS p95,
-		       EXISTS (SELECT 1 FROM spans x WHERE x.service_id = sv.service_id) AS instrumented
+		       EXISTS (SELECT 1 FROM spans x WHERE x.service_id = sv.service_id) AS instrumented,
+		       coalesce((SELECT h.state FROM service_health h WHERE h.service_id = sv.service_id), 'unknown'),
+		       (SELECT h.reason FROM service_health h WHERE h.service_id = sv.service_id),
+		       (SELECT i.incident_id FROM incidents i WHERE i.service_id = sv.service_id AND i.status <> 'resolved'
+		        ORDER BY i.opened_at DESC LIMIT 1)
 		FROM services sv
 		LEFT JOIN spans sp ON sp.service_id = sv.service_id AND sp.kind = 'server'
 		                  AND sp.start_time >= $1 AND sp.start_time < $2
@@ -43,7 +53,7 @@ func (s *Store) Services(ctx context.Context, from, to time.Time) ([]ServiceSumm
 	out := []ServiceSummary{}
 	for rows.Next() {
 		var r ServiceSummary
-		if err := rows.Scan(&r.Name, &r.FirstSeenAt, &r.LastSpanAt, &r.Requests, &r.Errors, &r.P95Ms, &r.Instrumented); err != nil {
+		if err := rows.Scan(&r.Name, &r.FirstSeenAt, &r.LastSpanAt, &r.Requests, &r.Errors, &r.P95Ms, &r.Instrumented, &r.Health, &r.HealthReason, &r.ActiveIncidentID); err != nil {
 			return nil, err
 		}
 		if r.Requests > 0 {

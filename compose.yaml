@@ -50,6 +50,12 @@ services:
       HTTP_ADDR: ":8080"
       DATABASE_URL: postgres://${POSTGRES_USER:-incidentlens}:${POSTGRES_PASSWORD:-incidentlens}@postgres:5432/${POSTGRES_DB:-incidentlens}?sslmode=disable
       INGEST_TOKEN: ${INGEST_TOKEN:-dev-ingest-token}
+      # Demo scenario controller. Remove DEMO_ADMIN_TOKEN to turn it off.
+      DEMO_ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-dev-admin-token}
+      DEMO_CHECKOUT_URL: http://checkout:8083
+      DEMO_PAYMENT_URL: http://payment:8081
+      DEMO_INVENTORY_URL: http://inventory:8082
+      DEMO_TRAFFIC_URL: http://traffic:8084
     ports:
       - "8080:8080"
       - "4318:4318" # OTLP/HTTP
@@ -62,6 +68,7 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-incidentlens}:${POSTGRES_PASSWORD:-incidentlens}@postgres:5432/${POSTGRES_DB:-incidentlens}?sslmode=disable
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      ENVIRONMENT: ${ENVIRONMENT:-local}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -118,6 +125,9 @@ services:
     command: sh -c "npm ci && npm run dev -- --port 5173"
     environment:
       API_URL: http://api:8080
+      # Local dev only: the Vite proxy adds this token to demo-control
+      # requests so the dashboard's buttons work without typing it.
+      DEMO_ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-dev-admin-token}
     ports:
       - "5173:5173"
     volumes:

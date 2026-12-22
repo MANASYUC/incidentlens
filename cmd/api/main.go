@@ -15,8 +15,10 @@ import (
 
 	"github.com/MANASYUC/incidentlens/internal/config"
 	"github.com/MANASYUC/incidentlens/internal/httpapi"
+	"github.com/MANASYUC/incidentlens/internal/incidents"
 	"github.com/MANASYUC/incidentlens/internal/otlp"
 	"github.com/MANASYUC/incidentlens/internal/queue"
+	"github.com/MANASYUC/incidentlens/internal/scenarios"
 	"github.com/MANASYUC/incidentlens/internal/storage"
 )
 
@@ -55,6 +57,13 @@ func run(logger *slog.Logger) error {
 			Store:       storage.New(pool),
 			Queue:       q,
 			IngestToken: cfg.IngestToken,
+			Incidents:   incidents.NewStore(pool),
+			Scenarios: &scenarios.Controller{Pool: pool, Targets: scenarios.Targets{
+				Checkout: cfg.DemoCheckoutURL, Payment: cfg.DemoPaymentURL,
+				Inventory: cfg.DemoInventoryURL, Traffic: cfg.DemoTrafficURL,
+				AdminToken: cfg.DemoAdminToken,
+			}},
+			DemoAdminToken: cfg.DemoAdminToken,
 		})
 		// OTLP/HTTP receiver on its own port (4318 by convention), so any
 		// OpenTelemetry SDK or Collector can export here unchanged.

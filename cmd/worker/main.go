@@ -1,6 +1,6 @@
-// Command worker processes queued telemetry. Later phases add the incident
-// detector and AI investigator as separate loops in the same process, each
-// independent so a slow one cannot stall the others.
+// Command worker processes queued telemetry and runs the incident detector.
+// Each is a separate loop in the same process, independent so a slow one
+// cannot stall the others.
 package main
 
 import (
@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MANASYUC/incidentlens/internal/config"
+	"github.com/MANASYUC/incidentlens/internal/incidents"
 	"github.com/MANASYUC/incidentlens/internal/queue"
 	"github.com/MANASYUC/incidentlens/internal/storage"
 	"github.com/MANASYUC/incidentlens/internal/worker"
@@ -48,11 +49,13 @@ func run(logger *slog.Logger) error {
 	q := queue.New(pool)
 
 	w := worker.New(worker.Config{Concurrency: cfg.WorkerConcurrency}, q, store, logger)
-	logger.Info("worker started", "concurrency", cfg.WorkerConcurrency, "retention", cfg.Retention.String())
+	logger.Info("worker started", "concurrency", cfg.WorkerConcurrency, "environment", cfg.Environment, "detect_interval", cfg.DetectInterval.String(), "retention", cfg.Retention.String())
 
 	var wg sync.WaitGroup
 	wg.Go(func() { w.Run(ctx) })
 	wg.Go(func() { w.Maintain(ctx, cfg.Retention) })
+	det := &incidents.Detector{Pool: pool, Rules: incidents.DefaultRules(), Environment: cfg.Environment, Logger: logger}
+	wg.Go(func() { det.Run(ctx, cfg.DetectInterval) })
 	wg.Wait()
 	logger.Info("worker stopped")
 	return nil

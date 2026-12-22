@@ -11,7 +11,13 @@ export type ServiceSummary = {
   rps: number
   p95_ms: number | null
   instrumented: boolean
+  health: Health
+  health_reason: string | null
+  active_incident_id: number | null
 }
+
+export type Health = 'healthy' | 'degraded' | 'no_data' | 'unknown'
+
 
 export type Edge = {
   from: string
@@ -94,4 +100,61 @@ export type IngestionStats = {
 export type ApiErrorBody = {
   error: { code: string; message: string; details?: string[] }
   request_id: string
+}
+
+export type IncidentStatus = 'open' | 'recovering' | 'resolved'
+
+export type Incident = {
+  incident_id: number
+  fingerprint: string
+  service: string
+  status: IncidentStatus
+  title: string
+  opened_at: string
+  updated_at: string
+  resolved_at: string | null
+  first_window: string
+  last_window: string
+  peak_error_rate: number
+  peak_p95_ms: number | null
+}
+
+export type IncidentEvent = {
+  recorded_at: string
+  kind: 'opened' | 'unhealthy' | 'recovering' | 'reopened' | 'resolved'
+  message: string
+  window_start: string | null
+  request_count: number | null
+  error_rate: number | null
+  p95_ms: number | null
+  evidence_id?: string
+}
+
+export type RelatedIncident = Incident & { shared_traces: number; sample_trace_id: string }
+
+export type SampleTrace = {
+  trace_id: string
+  operation: string
+  start_time: string
+  duration_ms: number
+  status: 'ok' | 'error'
+  http_status: number | null
+}
+
+export type IncidentDetail = Incident & {
+  events: IncidentEvent[]
+  related: RelatedIncident[]
+  sample_traces: SampleTrace[]
+}
+
+export type Scenario = { name: string; title: string; description: string; expected: string }
+
+export type ScenarioRun = {
+  run_id: number
+  scenario: string
+  params: { duration_seconds: number }
+  started_at: string
+  ends_at: string
+  stopped_at: string | null
+  active: boolean
 }

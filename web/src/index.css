@@ -110,3 +110,10 @@ th { font-weight: 600; color: var(--muted); font-size: 0.8rem; text-transform: u
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
 .logs td:first-child { white-space: nowrap; }
+
+.scenarios { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
+.scenarios .panel { margin-bottom: 0; display: flex; flex-direction: column; }
+.scenarios .panel button { margin-top: auto; align-self: flex-start; }
+.scenarios + .panel { margin-top: 1rem; }
+.banner { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }

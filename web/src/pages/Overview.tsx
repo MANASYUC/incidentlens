@@ -1,7 +1,8 @@
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiGet } from '../api/client'
-import type { IngestionStats, MetricWindow, ServiceSummary } from '../api/types'
+import type { Incident, IngestionStats, MetricWindow, ServiceSummary } from '../api/types'
 import { usePoll } from '../api/usePoll'
+import { HealthBadge, StatusPill } from '../components/Health'
 import { Loadable, PageHeader, RangeSelect } from '../components/Status'
 import { ago, ms, num, pct, time } from '../format'
 import { href } from '../router'
@@ -18,12 +19,18 @@ export function Overview({ minutes, setMinutes }: { minutes: number; setMinutes:
     [minutes],
   )
   const ingestion = usePoll((signal) => apiGet<IngestionStats>('/v1/ingestion', undefined, signal), [])
+  const active = usePoll(
+    (signal) => apiGet<{ incidents: Incident[] }>('/v1/incidents', { status: 'active', limit: 20 }, signal),
+    [],
+  )
 
   return (
     <>
       <PageHeader title="Overview" state={services}>
         <RangeSelect value={minutes} onChange={setMinutes} />
       </PageHeader>
+
+      {active.data && active.data.incidents.length > 0 && <ActiveIncidents incidents={active.data.incidents} />}
 
       <Loadable state={services} empty={(d) => d.services.length === 0}>
         {(d) => <ServiceTable services={d.services} />}
@@ -46,6 +53,7 @@ function ServiceTable({ services }: { services: ServiceSummary[] }) {
         <thead>
           <tr>
             <th>Service</th>
+            <th>Health</th>
             <th className="num">Requests/s</th>
             <th className="num">Error rate</th>
             <th className="num">p95</th>
@@ -60,6 +68,7 @@ function ServiceTable({ services }: { services: ServiceSummary[] }) {
                 <strong>{s.name}</strong>
                 {!s.instrumented && <span className="pill muted small">dependency</span>}
               </td>
+              <td>{s.instrumented ? <HealthBadge health={s.health} reason={s.health_reason} incidentId={s.active_incident_id} /> : '—'}</td>
               <td className="num">{s.instrumented ? num(s.rps) : '—'}</td>
               <td className={`num ${s.error_rate && s.error_rate > 0.05 ? 'bad' : ''}`}>{pct(s.error_rate)}</td>
               <td className="num">{ms(s.p95_ms)}</td>
@@ -69,6 +78,23 @@ function ServiceTable({ services }: { services: ServiceSummary[] }) {
           ))}
         </tbody>
       </table>
+    </section>
+  )
+}
+
+function ActiveIncidents({ incidents }: { incidents: Incident[] }) {
+  return (
+    <section className="panel bad" role="alert">
+      <h2>
+        {incidents.length} active incident{incidents.length === 1 ? '' : 's'}
+      </h2>
+      <div className="banner">
+        {incidents.map((i) => (
+          <a key={i.incident_id} href={href(`incidents/${i.incident_id}`)} className="pill bad">
+            #{i.incident_id} {i.title} · opened {ago(i.opened_at)} <StatusPill status={i.status} />
+          </a>
+        ))}
+      </div>
     </section>
   )
 }
