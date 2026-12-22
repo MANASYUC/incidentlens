@@ -69,6 +69,7 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-incidentlens}:${POSTGRES_PASSWORD:-incidentlens}@postgres:5432/${POSTGRES_DB:-incidentlens}?sslmode=disable
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
       ENVIRONMENT: ${ENVIRONMENT:-local}
+      DETECT_INTERVAL: ${DETECT_INTERVAL:-15s}
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -5,3 +5,5 @@ coverage.out
 web/node_modules/
 web/dist/
 .DS_Store
+web/playwright-report/
+web/test-results/
