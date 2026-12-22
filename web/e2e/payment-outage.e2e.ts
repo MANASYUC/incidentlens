@@ -115,6 +115,16 @@ test('a payment outage is stored, explorable, and opens then resolves an inciden
     await expect(page).toHaveURL(/#\/traces\/[0-9a-f]{32}\?span=/)
     await expect(page.locator('.wf-row.selected')).toBeVisible()
     await page.goto(`/#/incidents/${incidentId}`)
+
+    // The AI path end to end: queue, worker, validation and display. CI
+    // runs it with the keyless stub investigator (AI_MODEL=stub).
+    const ai = page.getByRole('region', { name: 'Investigation' })
+    await ai.getByRole('tab', { name: 'AI (Claude)' }).click()
+    await ai.getByRole('button', { name: 'Run AI investigation' }).click()
+    await expect(ai.locator('.report-summary')).toContainText(/payment/, { timeout: 30_000 })
+    await expect(ai.locator('.note')).toContainText(/stub|tokens in/)
+    await expect(ai.getByText('Citation problems')).toHaveCount(0)
+    await ai.getByRole('tab', { name: 'Evidence only' }).click()
   })
 
   await test.step('after reset the incident recovers and resolves', async () => {

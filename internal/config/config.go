@@ -38,6 +38,12 @@ type Config struct {
 	DemoAdminToken string
 	// Demo service base URLs the scenario controller may call.
 	DemoCheckoutURL, DemoPaymentURL, DemoInventoryURL, DemoTrafficURL string
+	// AIEnabled turns on AI investigations. It defaults to on when
+	// ANTHROPIC_API_KEY is set; AI_ENABLED=true also allows an `ant auth
+	// login` profile, and AI_ENABLED=false turns it off.
+	AIEnabled bool
+	// AIModel and AIEffort configure the investigator.
+	AIModel, AIEffort string
 }
 
 // Load reads configuration from the environment, applying defaults.
@@ -58,6 +64,9 @@ func Load() (Config, error) {
 		DemoPaymentURL:    os.Getenv("DEMO_PAYMENT_URL"),
 		DemoInventoryURL:  os.Getenv("DEMO_INVENTORY_URL"),
 		DemoTrafficURL:    os.Getenv("DEMO_TRAFFIC_URL"),
+		AIEnabled:         os.Getenv("ANTHROPIC_API_KEY") != "",
+		AIModel:           getenv("AI_MODEL", "claude-opus-5-6"),
+		AIEffort:          getenv("AI_EFFORT", "medium"),
 	}
 	var err error
 	if cfg.ShutdownTimeout, err = duration("SHUTDOWN_TIMEOUT", cfg.ShutdownTimeout); err != nil {
@@ -74,6 +83,17 @@ func Load() (Config, error) {
 	}
 	if cfg.MaxPendingJobs, err = integer("MAX_PENDING_JOBS", cfg.MaxPendingJobs, 1, 1_000_000); err != nil {
 		return Config{}, err
+	}
+	switch os.Getenv("AI_ENABLED") {
+	case "true", "1":
+		cfg.AIEnabled = true
+	case "false", "0":
+		cfg.AIEnabled = false
+	}
+	switch cfg.AIEffort {
+	case "low", "medium", "high", "xhigh", "max":
+	default:
+		return Config{}, fmt.Errorf("AI_EFFORT must be low, medium, high, xhigh or max, got %q", cfg.AIEffort)
 	}
 	return cfg, nil
 }

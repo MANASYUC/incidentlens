@@ -16,6 +16,7 @@ import (
 
 	"github.com/MANASYUC/incidentlens/internal/config"
 	"github.com/MANASYUC/incidentlens/internal/incidents"
+	"github.com/MANASYUC/incidentlens/internal/investigate"
 	"github.com/MANASYUC/incidentlens/internal/queue"
 	"github.com/MANASYUC/incidentlens/internal/storage"
 	"github.com/MANASYUC/incidentlens/internal/worker"
@@ -56,7 +57,27 @@ func run(logger *slog.Logger) error {
 	wg.Go(func() { w.Maintain(ctx, cfg.Retention) })
 	det := &incidents.Detector{Pool: pool, Rules: incidents.DefaultRules(), Environment: cfg.Environment, Logger: logger}
 	wg.Go(func() { det.Run(ctx, cfg.DetectInterval) })
+	if cfg.AIEnabled {
+		inv := &investigate.Runner{
+			Jobs:         investigate.NewJobs(pool),
+			Collector:    investigate.NewCollector(pool, incidents.DefaultRules()),
+			Investigator: investigator(cfg),
+			Logger:       logger.With("component", "investigator"),
+		}
+		logger.Info("AI investigation on", "model", cfg.AIModel, "effort", cfg.AIEffort)
+		wg.Go(func() { inv.Run(ctx) })
+	} else {
+		logger.Info("AI investigation off: set ANTHROPIC_API_KEY to turn it on")
+	}
 	wg.Wait()
 	logger.Info("worker stopped")
 	return nil
+}
+
+// investigator is Claude, or the keyless stub when AI_MODEL=stub.
+func investigator(cfg config.Config) investigate.Investigator {
+	if cfg.AIModel == investigate.StubModel {
+		return investigate.Stub{}
+	}
+	return investigate.NewClaude(cfg.AIModel, cfg.AIEffort)
 }

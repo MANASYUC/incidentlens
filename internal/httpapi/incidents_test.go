@@ -24,8 +24,9 @@ func TestIncidentAndDemoEndpoints(t *testing.T) {
 	}))
 	defer demo.Close()
 	h := NewServer(pool, logger, "test").WithDeps(Deps{
-		Incidents: incidents.NewStore(pool),
-		Evidence:  investigate.NewCollector(pool, incidents.DefaultRules()),
+		Incidents:      incidents.NewStore(pool),
+		Evidence:       investigate.NewCollector(pool, incidents.DefaultRules()),
+		Investigations: investigate.NewJobs(pool),
 		Scenarios: &scenarios.Controller{Pool: pool, Targets: scenarios.Targets{
 			Checkout: demo.URL, Payment: demo.URL, Inventory: demo.URL, Traffic: demo.URL, AdminToken: "demo-tok"}},
 		DemoAdminToken: "demo-tok",
@@ -64,6 +65,11 @@ func TestIncidentAndDemoEndpoints(t *testing.T) {
 		{"GET", "/v1/incidents/abc", "", "", 400},
 		{"GET", "/v1/incidents/42/report", "", "", 404},
 		{"GET", "/v1/incidents/0/report", "", "", 400},
+		{"GET", "/v1/incidents/7/investigations", "", "", 200},
+		{"POST", "/v1/incidents/7/investigations", "", "", 401},
+		{"POST", "/v1/incidents/7/investigations", "demo-tok", "", 503}, // AI off
+		{"GET", "/v1/investigations/1", "", "", 404},
+		{"GET", "/v1/investigations/x", "", "", 400},
 		{"GET", "/v1/demo/status", "", "", 200},
 		{"POST", "/v1/demo/scenarios", "", `{"scenario":"payment_outage"}`, 401},
 		{"POST", "/v1/demo/scenarios", "wrong", `{"scenario":"payment_outage"}`, 401},
@@ -79,9 +85,36 @@ func TestIncidentAndDemoEndpoints(t *testing.T) {
 		}
 	}
 
+	// With AI on, a request is queued once; repeating it returns the same job.
+	ai := NewServer(pool, logger, "test").WithDeps(Deps{
+		Incidents: incidents.NewStore(pool), Investigations: investigate.NewJobs(pool),
+		AIModel: "claude-opus-5-6", DemoAdminToken: "demo-tok",
+	}).Routes()
+	post := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", path, nil)
+		req.Header.Set("Authorization", "Bearer demo-tok")
+		rec := httptest.NewRecorder()
+		ai.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := post("/v1/incidents/7/investigations"); rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"state":"pending"`) {
+		t.Errorf("first request = %d %s", rec.Code, rec.Body)
+	}
+	if rec := post("/v1/incidents/7/investigations"); rec.Code != http.StatusOK {
+		t.Errorf("repeat request = %d, want 200 with the queued job", rec.Code)
+	}
+	if rec := post("/v1/incidents/4242/investigations"); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown incident = %d", rec.Code)
+	}
+	rec := httptest.NewRecorder()
+	ai.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/incidents/7/investigations", nil))
+	if !strings.Contains(rec.Body.String(), `"enabled":true`) || !strings.Contains(rec.Body.String(), `"investigation_id":1`) {
+		t.Errorf("list = %s", rec.Body)
+	}
+
 	// Without a demo token the demo routes do not exist at all.
 	off := NewServer(pool, logger, "test").WithDeps(Deps{Scenarios: &scenarios.Controller{Pool: pool}}).Routes()
-	rec := httptest.NewRecorder()
+	rec = httptest.NewRecorder()
 	off.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/demo/reset", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("demo disabled: reset = %d, want 404", rec.Code)
