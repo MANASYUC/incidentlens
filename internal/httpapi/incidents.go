@@ -191,7 +191,7 @@ func (s *Server) handleStartInvestigation(w http.ResponseWriter, r *http.Request
 	}
 	if s.deps.AIModel == "" {
 		WriteError(w, http.StatusServiceUnavailable, "ai_disabled",
-			"AI investigation is off; set ANTHROPIC_API_KEY for the api and worker to turn it on")
+			"AI investigation is off; set ANTHROPIC_API_KEY and restart the stack to turn it on")
 		return
 	}
 	if _, err := s.deps.Incidents.Get(r.Context(), id); errors.Is(err, incidents.ErrNotFound) {

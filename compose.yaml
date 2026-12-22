@@ -57,8 +57,8 @@ services:
       DEMO_INVENTORY_URL: http://inventory:8082
       DEMO_TRAFFIC_URL: http://traffic:8084
       # AI investigation turns on when ANTHROPIC_API_KEY is set in your shell or .env.
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      AI_ENABLED: ${AI_ENABLED:-}
+      # The API only learns that it is on; the key itself goes to the worker alone.
+      AI_ENABLED: ${AI_ENABLED:-${ANTHROPIC_API_KEY:+true}}
       AI_MODEL: ${AI_MODEL:-claude-opus-5-6}
     ports:
       - "8080:8080"
