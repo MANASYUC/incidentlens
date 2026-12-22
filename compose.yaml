@@ -9,8 +9,9 @@
 # purpose never takes IncidentLens down with it.
 
 x-demo-env: &demo-env
-  INGEST_URL: http://api:8080/v1/telemetry/batches
-  INGEST_TOKEN: ${INGEST_TOKEN:-dev-ingest-token}
+  # Standard OpenTelemetry settings: the demo exports like any other app.
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://api:4318
+  OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer%20${INGEST_TOKEN:-dev-ingest-token}
   ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-dev-admin-token}
   DEMO_DATABASE_URL: postgres://demo:demo@demo-db:5432/demo?sslmode=disable
 
@@ -51,6 +52,7 @@ services:
       INGEST_TOKEN: ${INGEST_TOKEN:-dev-ingest-token}
     ports:
       - "8080:8080"
+      - "4318:4318" # OTLP/HTTP
     depends_on:
       migrate:
         condition: service_completed_successfully

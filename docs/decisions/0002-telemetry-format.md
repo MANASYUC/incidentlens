@@ -1,6 +1,6 @@
 # ADR 0002: OpenTelemetry instrumentation with a small JSON transport
 
-- **Status:** Accepted
+- **Status:** Accepted. Transport superseded by [ADR 0004](0004-otlp-ingestion.md); the internal model still applies.
 - **Date:** 2026-12-21
 
 ## Context

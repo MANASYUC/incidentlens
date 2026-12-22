@@ -28,6 +28,7 @@ Base URL: `http://localhost:8080`. All responses are JSON. Every response carrie
 | --- | --- | --- |
 | GET | `/healthz` | Process liveness |
 | GET | `/readyz` | 503 if PostgreSQL is unreachable |
+| POST | `:4318/v1/traces`, `:4318/v1/logs` | **OTLP/HTTP** (protobuf or JSON, gzip). Bearer token. See ADR 0004 |
 | POST | `/v1/telemetry/batches` | `Authorization: Bearer $INGEST_TOKEN`. Returns 202 `{batch_id, accepted_items, duplicate}` |
 | GET | `/v1/ingestion` | Queue depth, oldest pending age, failed jobs, recent throughput |
 | GET | `/v1/services` | Per service: requests, errors, error rate, rps, p95 (from raw spans) |

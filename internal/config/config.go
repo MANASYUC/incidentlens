@@ -15,6 +15,8 @@ import (
 type Config struct {
 	// HTTPAddr is the address the API listens on, e.g. ":8080".
 	HTTPAddr string
+	// OTLPAddr is where the OTLP/HTTP receiver listens, e.g. ":4318".
+	OTLPAddr string
 	// DatabaseURL is a PostgreSQL connection string. Empty means "no database",
 	// which is allowed so the API can start for quick local experiments.
 	DatabaseURL string
@@ -34,6 +36,7 @@ type Config struct {
 func Load() (Config, error) {
 	cfg := Config{
 		HTTPAddr:          getenv("HTTP_ADDR", ":8080"),
+		OTLPAddr:          getenv("OTLP_ADDR", ":4318"),
 		DatabaseURL:       os.Getenv("DATABASE_URL"),
 		IngestToken:       os.Getenv("INGEST_TOKEN"),
 		ShutdownTimeout:   10 * time.Second,

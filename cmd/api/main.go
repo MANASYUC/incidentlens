@@ -15,6 +15,7 @@ import (
 
 	"github.com/MANASYUC/incidentlens/internal/config"
 	"github.com/MANASYUC/incidentlens/internal/httpapi"
+	"github.com/MANASYUC/incidentlens/internal/otlp"
 	"github.com/MANASYUC/incidentlens/internal/queue"
 	"github.com/MANASYUC/incidentlens/internal/storage"
 )
@@ -41,6 +42,7 @@ func run(logger *slog.Logger) error {
 	defer stop()
 
 	api := httpapi.NewServer(nil, logger, version)
+	var otlpSrv *http.Server
 	if cfg.DatabaseURL != "" {
 		pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 		if err != nil {
@@ -54,6 +56,15 @@ func run(logger *slog.Logger) error {
 			Queue:       q,
 			IngestToken: cfg.IngestToken,
 		})
+		// OTLP/HTTP receiver on its own port (4318 by convention), so any
+		// OpenTelemetry SDK or Collector can export here unchanged.
+		otlpMux := http.NewServeMux()
+		(&otlp.Receiver{Queue: q, Logger: logger}).Routes(otlpMux)
+		otlpSrv = &http.Server{
+			Addr:              cfg.OTLPAddr,
+			Handler:           httpapi.RequireBearer(cfg.IngestToken, otlpMux),
+			ReadHeaderTimeout: 5 * time.Second,
+		}
 		if cfg.IngestToken == "" {
 			logger.Warn("INGEST_TOKEN not set; telemetry ingestion accepts unauthenticated requests")
 		}
@@ -67,11 +78,17 @@ func run(logger *slog.Logger) error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
 	go func() {
 		logger.Info("listening", "addr", cfg.HTTPAddr, "version", version)
 		errCh <- srv.ListenAndServe()
 	}()
+	if otlpSrv != nil {
+		go func() {
+			logger.Info("OTLP/HTTP receiver listening", "addr", cfg.OTLPAddr)
+			errCh <- otlpSrv.ListenAndServe()
+		}()
+	}
 
 	select {
 	case err := <-errCh:
@@ -84,5 +101,8 @@ func run(logger *slog.Logger) error {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
+	if otlpSrv != nil {
+		_ = otlpSrv.Shutdown(shutdownCtx)
+	}
 	return srv.Shutdown(shutdownCtx)
 }

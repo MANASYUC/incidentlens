@@ -53,7 +53,8 @@ flowchart LR
   Values are capped (5s, rate 0..1) and every fault expires (default 5 min, max 15).
 - **Traffic:** `traffic-generator` sends seeded, repeatable checkouts at `BASE_RPS` (max 50),
   with `POST /burst {rps, ttl_seconds}` for a bounded burst and back-pressure at 200 in flight.
-- **Telemetry:** see [ADR 0002](decisions/0002-telemetry-format.md).
+- **Telemetry:** the services use the standard OpenTelemetry OTLP exporters and send to the
+  API's OTLP receiver on port 4318. See [ADR 0004](decisions/0004-otlp-ingestion.md).
 
 ## Data plane (Phase 3)
 
