@@ -1,4 +1,12 @@
-.PHONY: test lint up down clean-env psql web
+.PHONY: check verify test lint up down clean-env psql web
+
+check:           ## Fast loop (~1 min): formatting, vet, Go tests, web lint/tests/build
+	$(MAKE) lint test
+	cd web && npm ci --silent && npm run lint && npm test && npm run build
+	@if [ -n "$$TEST_DATABASE_URL" ]; then echo "check passed (with database tests)"; else echo "check passed (database tests skipped: set TEST_DATABASE_URL to include them)"; fi
+
+verify:          ## Full loop (~8 min): fresh stack, Collector check, browser end-to-end test
+	scripts/verify.sh
 
 test:            ## Go tests with the race detector
 	go test -race ./...

@@ -5,7 +5,7 @@ import { usePoll } from '../api/usePoll'
 import { Loadable, PageHeader } from '../components/Status'
 import { ms } from '../format'
 import { LogTable } from '../components/LogTable'
-import { order } from '../lib/trace'
+import { order, timeline } from '../lib/trace'
 import { href } from '../router'
 
 export function TraceDetail({ traceId }: { traceId: string }) {
@@ -20,9 +20,7 @@ export function TraceDetail({ traceId }: { traceId: string }) {
       <Loadable state={trace}>
         {(t) => {
           const rows = order(t.spans)
-          const t0 = Math.min(...t.spans.map((s) => Date.parse(s.start_time)))
-          const t1 = Math.max(...t.spans.map((s) => Date.parse(s.end_time)))
-          const total = Math.max(t1 - t0, 1)
+          const { total, place } = timeline(t.spans)
           const sel = t.spans.find((s) => s.span_id === selected)
           const logs = selected ? t.logs.filter((l) => l.span_id === selected) : t.logs
           return (
@@ -37,10 +35,7 @@ export function TraceDetail({ traceId }: { traceId: string }) {
                 <h2>Waterfall <span className="muted small">{ms(total)} total · {t.spans.length} spans</span></h2>
                 <div className="waterfall">
                   {rows.map(({ span: s, depth }) => {
-                    // Date.parse keeps only milliseconds while duration_ms has
-                    // microseconds, so clamp the bar to the track's right edge.
-                    const left = Math.min(((Date.parse(s.start_time) - t0) / total) * 100, 99.6)
-                    const width = Math.min(Math.max((s.duration_ms / total) * 100, 0.4), 100 - left)
+                    const { left, width } = place(s)
                     return (
                       <button
                         key={s.span_id}

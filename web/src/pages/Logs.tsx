@@ -5,6 +5,7 @@ import { usePoll } from '../api/usePoll'
 import { Loadable, PageHeader, RangeSelect } from '../components/Status'
 import { navigate } from '../router'
 import { LogTable } from '../components/LogTable'
+import { NoMatches, TextFilter } from '../components/Filters'
 
 type Page = { logs: LogRow[]; next_cursor: string | null }
 
@@ -12,7 +13,6 @@ export function Logs({ minutes, setMinutes, query }: { minutes: number; setMinut
   const service = query.get('service') ?? ''
   const level = query.get('level') ?? ''
   const q = query.get('q') ?? ''
-  const [draft, setDraft] = useState(q)
   const [cursors, setCursors] = useState<string[]>([])
   const cursor = cursors[cursors.length - 1]
   const page = usePoll(
@@ -20,6 +20,7 @@ export function Logs({ minutes, setMinutes, query }: { minutes: number; setMinut
     [minutes, service, level, q, cursor],
     cursor ? 0 : 5000,
   )
+  const filtered = Boolean(service || level || q)
   const set = (k: string, v: string) => {
     setCursors([])
     navigate('logs', { ...Object.fromEntries(query.entries()), [k]: v || undefined })
@@ -28,19 +29,18 @@ export function Logs({ minutes, setMinutes, query }: { minutes: number; setMinut
   return (
     <>
       <PageHeader title="Logs" state={page}>
-        <input aria-label="Service" placeholder="service" value={service} onChange={(e) => set('service', e.target.value)} />
+        <TextFilter label="Service" placeholder="service" value={service} onCommit={(v) => set('service', v)} />
         <select aria-label="Minimum level" value={level} onChange={(e) => set('level', e.target.value)}>
           <option value="">Any level</option>
           <option value="info">info+</option>
           <option value="warn">warn+</option>
           <option value="error">error</option>
         </select>
-        <form onSubmit={(e) => { e.preventDefault(); set('q', draft) }}>
-          <input aria-label="Search messages" placeholder="search messages" value={draft} onChange={(e) => setDraft(e.target.value)} />
-        </form>
+        <TextFilter label="Search messages" placeholder="search messages" value={q} onCommit={(v) => set('q', v)} button="Search" />
         <RangeSelect value={minutes} onChange={setMinutes} />
       </PageHeader>
-      <Loadable state={page} empty={(p) => p.logs.length === 0}>
+      <Loadable state={page} empty={(p) => p.logs.length === 0}
+        emptyView={filtered ? <NoMatches onClear={() => { setCursors([]); navigate('logs') }} /> : undefined}>
         {(p) => (
           <section className="panel">
             <LogTable logs={p.logs} showTrace />

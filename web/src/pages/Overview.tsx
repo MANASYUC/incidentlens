@@ -4,7 +4,8 @@ import type { Incident, IngestionStats, MetricWindow, ServiceSummary } from '../
 import { usePoll } from '../api/usePoll'
 import { HealthBadge, StatusPill } from '../components/Health'
 import { Loadable, PageHeader, RangeSelect } from '../components/Status'
-import { ago, ms, num, pct, time } from '../format'
+import { ago, ms, num, pct, time, windowLabel } from '../format'
+import { axisProps, legendProps, tooltipProps } from '../components/chart'
 import { href } from '../router'
 
 const COLORS = ['#2563eb', '#db2777', '#16a34a', '#d97706', '#7c3aed', '#0891b2']
@@ -48,14 +49,14 @@ export function Overview({ minutes, setMinutes }: { minutes: number; setMinutes:
 function ServiceTable({ services }: { services: ServiceSummary[] }) {
   return (
     <section className="panel">
-      <h2>Services</h2>
+      <h2>Services <span className="muted small">totals for the selected range</span></h2>
       <table>
         <thead>
           <tr>
             <th>Service</th>
-            <th>Health</th>
+            <th title="The detector's verdict from the latest 30-second windows">Health now</th>
             <th className="num">Requests/s</th>
-            <th className="num">Error rate</th>
+            <th className="num" title="Averaged over the whole selected range">Error rate</th>
             <th className="num">p95</th>
             <th>Last telemetry</th>
             <th />
@@ -125,10 +126,10 @@ function Charts({ windows }: { windows: MetricWindow[] }) {
           <ResponsiveContainer width="100%" height={200}>
             <LineChart data={c.data} margin={{ top: 5, right: 10, bottom: 0, left: -10 }}>
               <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-              <XAxis dataKey="t" tickFormatter={time} minTickGap={40} fontSize={11} />
-              <YAxis tickFormatter={c.fmt} fontSize={11} />
-              <Tooltip labelFormatter={(l) => time(String(l))} formatter={(v) => (typeof v === 'number' ? c.fmt(v) : v)} />
-              <Legend />
+              <XAxis dataKey="t" tickFormatter={time} minTickGap={40} {...axisProps} />
+              <YAxis tickFormatter={c.fmt} {...axisProps} />
+              <Tooltip {...tooltipProps} labelFormatter={(l) => windowLabel(String(l))} formatter={(v) => (typeof v === 'number' ? c.fmt(v) : v)} />
+              <Legend {...legendProps} />
               {services.map((s, i) => (
                 <Line key={s} dataKey={s} stroke={COLORS[i % COLORS.length]} dot={false} isAnimationActive={false} connectNulls={false} />
               ))}
@@ -136,7 +137,10 @@ function Charts({ windows }: { windows: MetricWindow[] }) {
           </ResponsiveContainer>
         </div>
       ))}
-      <p className="muted small">30-second windows of inbound (server) requests. A gap means no telemetry for that window.</p>
+      <p className="note">
+        Each point is one <strong>30-second window</strong> of inbound requests, so a short outage shows here at full
+        height. A gap means no telemetry arrived in that window.
+      </p>
     </section>
   )
 }

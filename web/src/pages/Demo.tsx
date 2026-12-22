@@ -7,6 +7,7 @@ import { ago, time } from '../format'
 import { href } from '../router'
 
 const TOKEN_KEY = 'incidentlens.demoToken'
+const DURATION_KEY = 'incidentlens.demoMinutes'
 
 // Demo controls start one allowlisted failure scenario at a time against the
 // bundled demo app. Every scenario ends on its own; Reset ends it now.
@@ -15,7 +16,12 @@ export function Demo() {
     (signal) => apiGet<{ scenarios: Scenario[]; runs: ScenarioRun[] }>('/v1/demo/status', undefined, signal),
     [],
   )
-  const [minutes, setMinutes] = useState(3)
+  // The chosen duration survives navigation; it is the length for the next run.
+  const [minutes, setMinutesState] = useState(() => Number(sessionStorage.getItem(DURATION_KEY)) || 3)
+  const setMinutes = (m: number) => {
+    setMinutesState(m)
+    sessionStorage.setItem(DURATION_KEY, String(m))
+  }
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState<{ text: string; bad?: boolean }>()
   const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) ?? '')
@@ -54,7 +60,7 @@ export function Demo() {
     <>
       <PageHeader title="Demo controls" state={status}>
         <label className="small">
-          Duration{' '}
+          Next run lasts{' '}
           <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
             {[1, 2, 3, 5, 10].map((m) => (
               <option key={m} value={m}>
@@ -87,7 +93,8 @@ export function Demo() {
       {message && <div className={`panel ${message.bad ? 'bad' : ''}`} role="status">{message.text}</div>}
       {active && (
         <div className="panel warn">
-          Running: <strong>{active.scenario}</strong>, ends at {time(active.ends_at)}.{' '}
+          Running: <strong>{active.scenario}</strong> for {Math.round(active.params.duration_seconds / 60 * 10) / 10} min,
+          ends at {time(active.ends_at)}.{' '}
           <a href={href('incidents', {})}>Watch incidents</a>
         </div>
       )}

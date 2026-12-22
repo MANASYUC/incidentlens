@@ -106,9 +106,11 @@ export function ServiceMap({ minutes, setMinutes }: { minutes: number; setMinute
                   )
                 })}
               </svg>
-              <p className="muted small">
-                Edges come from client spans that named the service they called. Label: calls · p95. Click an edge to
-                open a trace that contains it.
+              <p className="note">
+                Colours cover the selected range. <strong>Red</strong>: the service is Degraded now, or more than 5% of its
+                requests in the range failed. <strong>Amber</strong>: some requests failed. <strong>Green</strong>: none
+                failed. <strong>Dashed</strong>: a dependency seen only through its callers. Edge labels show calls and
+                p95; click an edge to open its most recent failing trace (or its latest call when none failed).
               </p>
             </section>
           )
