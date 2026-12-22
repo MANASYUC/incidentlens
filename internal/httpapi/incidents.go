@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/MANASYUC/incidentlens/internal/incidents"
+	"github.com/MANASYUC/incidentlens/internal/investigate"
 	"github.com/MANASYUC/incidentlens/internal/scenarios"
 )
 
@@ -15,6 +16,9 @@ func (s *Server) registerIncidents(mux *http.ServeMux) {
 	if s.deps.Incidents != nil {
 		mux.HandleFunc("GET /v1/incidents", s.handleIncidents)
 		mux.HandleFunc("GET /v1/incidents/{id}", s.handleIncident)
+	}
+	if s.deps.Evidence != nil {
+		mux.HandleFunc("GET /v1/incidents/{id}/report", s.handleReport)
 	}
 	if s.deps.Scenarios != nil && s.deps.DemoAdminToken != "" {
 		mux.HandleFunc("GET /v1/demo/status", s.handleDemoStatus)
@@ -44,10 +48,49 @@ func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"incidents": out})
 }
 
-func (s *Server) handleIncident(w http.ResponseWriter, r *http.Request) {
+func incidentID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		WriteError(w, http.StatusBadRequest, "invalid_request", "incident id must be a positive integer")
+		return 0, false
+	}
+	return id, true
+}
+
+// ReportResponse is GET /v1/incidents/{id}/report: the deterministic report
+// and the evidence it was computed from, recomputed on every request.
+type ReportResponse struct {
+	Kind     string                `json:"kind"`
+	Report   investigate.Report    `json:"report"`
+	Evidence *investigate.Evidence `json:"evidence"`
+	Problems []investigate.Problem `json:"problems"`
+}
+
+func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
+	id, ok := incidentID(w, r)
+	if !ok {
+		return
+	}
+	e, err := s.deps.Evidence.Collect(r.Context(), id)
+	if errors.Is(err, incidents.ErrNotFound) {
+		WriteError(w, http.StatusNotFound, "not_found", "incident not found")
+		return
+	}
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	rep := investigate.Deterministic(e)
+	problems := investigate.Validate(rep, e)
+	if problems == nil {
+		problems = []investigate.Problem{}
+	}
+	writeJSON(w, http.StatusOK, ReportResponse{Kind: "deterministic", Report: rep, Evidence: e, Problems: problems})
+}
+
+func (s *Server) handleIncident(w http.ResponseWriter, r *http.Request) {
+	id, ok := incidentID(w, r)
+	if !ok {
 		return
 	}
 	d, err := s.deps.Incidents.Get(r.Context(), id)

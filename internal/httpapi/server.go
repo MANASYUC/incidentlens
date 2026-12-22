@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/MANASYUC/incidentlens/internal/incidents"
+	"github.com/MANASYUC/incidentlens/internal/investigate"
 	"github.com/MANASYUC/incidentlens/internal/queue"
 	"github.com/MANASYUC/incidentlens/internal/scenarios"
 	"github.com/MANASYUC/incidentlens/internal/storage"
@@ -36,6 +37,8 @@ type Deps struct {
 	IngestToken string
 	// Incidents serves GET /v1/incidents.
 	Incidents *incidents.Store
+	// Evidence serves an incident's evidence and deterministic report.
+	Evidence *investigate.Collector
 	// Scenarios serves the demo endpoints, guarded by DemoAdminToken.
 	// They are off unless both are set.
 	Scenarios      *scenarios.Controller

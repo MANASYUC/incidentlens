@@ -158,3 +158,49 @@ export type ScenarioRun = {
   stopped_at: string | null
   active: boolean
 }
+
+// GET /v1/incidents/{id}/report
+export type Confidence = 'low' | 'medium' | 'high'
+
+export type Statement = { text: string; evidence_ids: string[] }
+
+export type Hypothesis = {
+  description: string
+  confidence: Confidence
+  evidence_ids: string[]
+  reasoning: string
+}
+
+export type Report = {
+  summary: string
+  observed_impact: Statement
+  hypotheses: Hypothesis[]
+  recommended_checks: string[]
+  limitations: string[]
+  inconclusive: boolean
+}
+
+export type EvidenceLog = {
+  level: string
+  message: string
+  count: number
+  first: string
+  last: string
+  example_id: string
+  trace_id: string | null
+}
+
+export type Evidence = {
+  from: string
+  to: string
+  problem: string[]
+  bad_spans: number
+  logs: EvidenceLog[]
+}
+
+export type ReportResponse = {
+  kind: 'deterministic' | 'ai'
+  report: Report
+  evidence: Evidence
+  problems: { field: string; message: string }[]
+}

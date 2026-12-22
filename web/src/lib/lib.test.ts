@@ -3,6 +3,7 @@ import type { Span } from '../api/types'
 import { layers } from './graph'
 import { isoMs, order, timeline } from './trace'
 import { duration, metricRange } from './incidents'
+import { cite } from './report'
 
 describe('layers', () => {
   it('places callees to the right of callers', () => {
@@ -79,5 +80,28 @@ describe('trace timeline', () => {
     expect(a.width).toBeCloseTo(30.77, 1)
     const b = place(spans[2])
     expect(b.left + b.width).toBeLessThanOrEqual(100)
+  })
+})
+
+describe('cite', () => {
+  it('links a span to its trace with the span preselected', () => {
+    const c = cite('span:abcdef1234567890:99aa')
+    expect(c.label).toBe('trace abcdef12')
+    expect(c.to).toBe('#/traces/abcdef1234567890?span=99aa')
+  })
+  it('names a metric window by service and time, without a link', () => {
+    const c = cite('metric:payment@2026-12-22T17:45:30Z')
+    expect(c.label.startsWith('payment ')).toBe(true)
+    expect(c.to).toBeUndefined()
+  })
+  it('links a log to its trace and shows the message', () => {
+    const logs = [{ level: 'ERROR', message: 'boom', count: 3, first: '', last: '', example_id: 'log:e1', trace_id: 't1' }]
+    const c = cite('log:e1', { logs })
+    expect(c.title).toBe('ERROR: boom (3×)')
+    expect(c.to).toBe('#/traces/t1')
+  })
+  it('links incidents and keeps unknown IDs visible', () => {
+    expect(cite('incident:2').to).toBe('#/incidents/2')
+    expect(cite('nonsense').label).toBe('nonsense')
   })
 })

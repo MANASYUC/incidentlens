@@ -16,6 +16,7 @@ import (
 	"github.com/MANASYUC/incidentlens/internal/config"
 	"github.com/MANASYUC/incidentlens/internal/httpapi"
 	"github.com/MANASYUC/incidentlens/internal/incidents"
+	"github.com/MANASYUC/incidentlens/internal/investigate"
 	"github.com/MANASYUC/incidentlens/internal/otlp"
 	"github.com/MANASYUC/incidentlens/internal/queue"
 	"github.com/MANASYUC/incidentlens/internal/scenarios"
@@ -58,6 +59,7 @@ func run(logger *slog.Logger) error {
 			Queue:       q,
 			IngestToken: cfg.IngestToken,
 			Incidents:   incidents.NewStore(pool),
+			Evidence:    investigate.NewCollector(pool, incidents.DefaultRules()),
 			Scenarios: &scenarios.Controller{Pool: pool, Targets: scenarios.Targets{
 				Checkout: cfg.DemoCheckoutURL, Payment: cfg.DemoPaymentURL,
 				Inventory: cfg.DemoInventoryURL, Traffic: cfg.DemoTrafficURL,
