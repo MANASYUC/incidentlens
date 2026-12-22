@@ -184,12 +184,18 @@ func (d *Detector) apply(ctx context.Context, tx pgx.Tx, incID int64, serviceID 
 	er := w.ErrorRate()
 	switch a.Kind {
 	case "opened":
-		err := tx.QueryRow(ctx, `
+		// The incident began at the first window of the unhealthy streak,
+		// not the window that crossed OpenAfter.
+		first, peakER, peakP95, err := d.streakStart(ctx, tx, serviceID, w)
+		if err != nil {
+			return 0, err
+		}
+		err = tx.QueryRow(ctx, `
 			INSERT INTO incidents (fingerprint, service_id, status, title, opened_at, updated_at,
 			                       first_window, last_window, peak_error_rate, peak_p95_ms)
-			VALUES ($1, $2, 'open', $3, $4, $4, $5, $5, $6, $7)
+			VALUES ($1, $2, 'open', $3, $4, $4, $5, $6, $7, $8)
 			RETURNING incident_id`,
-			fp, serviceID, name+" degraded", at, w.Start, er, w.P95Ms).Scan(&incID)
+			fp, serviceID, name+" degraded", at, first, w.Start, peakER, peakP95).Scan(&incID)
 		if err != nil {
 			return 0, err
 		}
@@ -223,4 +229,37 @@ func (d *Detector) apply(ctx context.Context, tx pgx.Tx, incID int64, serviceID 
 		return 0, nil
 	}
 	return incID, nil
+}
+
+// streakStart walks back from w over the service's windows and returns the
+// start of the unhealthy streak w ends (insufficient windows don't break it)
+// and the peak error rate and p95 within it.
+func (d *Detector) streakStart(ctx context.Context, tx pgx.Tx, serviceID int32, w Window) (time.Time, float64, *float64, error) {
+	first, peakER, peakP95 := w.Start, w.ErrorRate(), w.P95Ms
+	rows, err := tx.Query(ctx, `
+		SELECT window_start, request_count, error_count, p95_ms FROM metric_windows
+		WHERE service_id = $1 AND window_start < $2
+		ORDER BY window_start DESC LIMIT 40`, serviceID, w.Start)
+	if err != nil {
+		return first, peakER, peakP95, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p Window
+		if err := rows.Scan(&p.Start, &p.RequestCount, &p.ErrorCount, &p.P95Ms); err != nil {
+			return first, peakER, peakP95, err
+		}
+		v, _ := d.Rules.Classify(p)
+		if v == Healthy {
+			break
+		}
+		if v == Unhealthy {
+			first = p.Start
+			peakER = max(peakER, p.ErrorRate())
+			if p.P95Ms != nil && (peakP95 == nil || *p.P95Ms > *peakP95) {
+				peakP95 = p.P95Ms
+			}
+		}
+	}
+	return first, peakER, peakP95, rows.Err()
 }

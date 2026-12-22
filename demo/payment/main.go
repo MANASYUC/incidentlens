@@ -62,7 +62,7 @@ func main() {
 		})
 		if err != nil {
 			if ctx.Err() != nil {
-				rt.Logger.WarnContext(ctx, "payment write abandoned: caller deadline exceeded", "payment_id", id)
+				rt.Logger.WarnContext(ctx, "payment write abandoned: caller deadline exceeded", "payment_id", id.String())
 				return
 			}
 			rt.Logger.ErrorContext(ctx, "payment write failed", "err", err)
@@ -77,7 +77,7 @@ func main() {
 			}()
 		}
 
-		rt.Logger.InfoContext(ctx, "payment authorized", "payment_id", id, "amount_cents", req.AmountCents)
+		rt.Logger.InfoContext(ctx, "payment authorized", "payment_id", id.String(), "amount_cents", req.AmountCents)
 		demo.WriteJSON(w, http.StatusOK, map[string]string{"payment_id": id.String(), "status": "authorized"})
 	})
 
