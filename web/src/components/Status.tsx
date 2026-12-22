@@ -17,16 +17,18 @@ export function Freshness({ state }: { state: PollState<unknown> }) {
   return <span className="pill muted">Updated {ago(state.updatedAt)}</span>
 }
 
-export function Loadable<T>({ state, children, empty }: {
+export function Loadable<T>({ state, children, empty, emptyView }: {
   state: PollState<T>
   children: (data: T) => ReactNode
   empty?: (data: T) => boolean
+  // What to show when empty() is true; by default "no data yet".
+  emptyView?: ReactNode
 }) {
   if (state.data === undefined) {
     if (state.error) return <div className="panel error">Could not load: {state.error.message}</div>
     return <div className="panel muted">Loading…</div>
   }
-  if (empty?.(state.data)) return <div className="panel muted">No data in this time range yet.</div>
+  if (empty?.(state.data)) return <>{emptyView ?? <div className="panel muted">No data in this time range yet.</div>}</>
   return <>{children(state.data)}</>
 }
 

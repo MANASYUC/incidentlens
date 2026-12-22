@@ -17,3 +17,10 @@ export const ago = (d: Date | string | null | undefined) => {
 }
 
 export const shortId = (id: string) => id.slice(0, 8)
+
+// windowLabel names a 30-second metric window by its start and end time.
+export const windowLabel = (iso: string) => {
+  const start = new Date(iso)
+  const end = new Date(start.getTime() + 30_000)
+  return `${start.toLocaleTimeString()} – ${end.toLocaleTimeString()} (30 s window)`
+}

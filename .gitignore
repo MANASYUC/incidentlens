@@ -7,3 +7,4 @@ web/dist/
 .DS_Store
 web/playwright-report/
 web/test-results/
+.venv/

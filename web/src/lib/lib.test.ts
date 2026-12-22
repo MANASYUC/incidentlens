@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Span } from '../api/types'
 import { layers } from './graph'
-import { order } from './trace'
+import { isoMs, order, timeline } from './trace'
 import { duration, metricRange } from './incidents'
 
 describe('layers', () => {
@@ -55,5 +55,29 @@ describe('incident helpers', () => {
   it('pads the metric range and stops at now', () => {
     const r = metricRange({ first_window: '2026-12-22T12:00:00Z', last_window: '2026-12-22T12:03:00Z', resolved_at: null }, now)
     expect(r).toEqual({ from: '2026-12-22T11:55:00Z', to: '2026-12-22T12:10:00Z' })
+  })
+})
+
+describe('trace timeline', () => {
+  const span = (id: string, start: string, ms: number) =>
+    ({ span_id: id, start_time: start, duration_ms: ms }) as Span
+  it('keeps sub-millisecond precision', () => {
+    expect(isoMs('2026-12-22T12:00:00.000300Z') - isoMs('2026-12-22T12:00:00Z')).toBeCloseTo(0.3, 3)
+  })
+  it('measures the trace from the spans, not millisecond-rounded times', () => {
+    // A 1.3 ms root with children 0.4 ms and 0.1 ms inside it.
+    const spans = [
+      span('root', '2026-12-22T12:00:00.000100Z', 1.3),
+      span('a', '2026-12-22T12:00:00.000500Z', 0.4),
+      span('b', '2026-12-22T12:00:00.001200Z', 0.1),
+    ]
+    const { total, place } = timeline(spans)
+    expect(total).toBeCloseTo(1.3, 6)
+    expect(place(spans[0])).toEqual({ left: 0, width: 100 })
+    const a = place(spans[1])
+    expect(a.left).toBeCloseTo(30.77, 1)
+    expect(a.width).toBeCloseTo(30.77, 1)
+    const b = place(spans[2])
+    expect(b.left + b.width).toBeLessThanOrEqual(100)
   })
 })

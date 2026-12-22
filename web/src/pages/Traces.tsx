@@ -5,6 +5,7 @@ import { usePoll } from '../api/usePoll'
 import { Loadable, PageHeader, RangeSelect } from '../components/Status'
 import { ms, shortId, time } from '../format'
 import { href, navigate } from '../router'
+import { NoMatches, TextFilter } from '../components/Filters'
 
 type Page = { traces: TraceSummary[]; next_cursor: string | null }
 
@@ -28,15 +29,16 @@ export function Traces({ minutes, setMinutes, query }: { minutes: number; setMin
   return (
     <>
       <PageHeader title="Traces" state={page}>
-        <input aria-label="Service" placeholder="service" value={service} onChange={(e) => set('service', e.target.value)} />
+        <TextFilter label="Service" placeholder="service" value={service} onCommit={(v) => set('service', v)} />
         <select aria-label="Status" value={status} onChange={(e) => set('status', e.target.value)}>
           <option value="">All</option>
           <option value="error">Errors only</option>
         </select>
-        <input aria-label="Minimum duration" placeholder="min ms" value={minDur} size={6} onChange={(e) => set('min_duration_ms', e.target.value)} />
+        <TextFilter label="Minimum duration" placeholder="min ms" value={minDur} size={6} onCommit={(v) => set('min_duration_ms', v)} />
         <RangeSelect value={minutes} onChange={setMinutes} />
       </PageHeader>
-      <Loadable state={page} empty={(p) => p.traces.length === 0}>
+      <Loadable state={page} empty={(p) => p.traces.length === 0}
+        emptyView={service || status || minDur ? <NoMatches onClear={() => { setCursors([]); navigate('traces') }} /> : undefined}>
         {(p) => (
           <section className="panel">
             <table>

@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
-import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { CartesianGrid, Legend, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiGet } from '../api/client'
 import type { IncidentDetail as Detail, MetricWindow } from '../api/types'
 import { usePoll } from '../api/usePoll'
 import { StatusPill } from '../components/Health'
 import { Loadable, PageHeader } from '../components/Status'
-import { ms, pct, shortId, time } from '../format'
+import { ms, pct, shortId, time, windowLabel } from '../format'
+import { axisProps, legendProps, tooltipProps } from '../components/chart'
 import { duration, metricRange } from '../lib/incidents'
 import { href } from '../router'
 
@@ -24,18 +25,19 @@ export function IncidentDetail({ id }: { id: string }) {
 function Body({ d }: { d: Detail }) {
   return (
     <>
-      <section className="panel">
+      <section className={`panel incident-summary ${d.status}`}>
         <h2>
           {d.title} <StatusPill status={d.status} />
         </h2>
         <div className="stats">
           <Stat label="Service" value={<a href={href('traces', { service: d.service })}>{d.service}</a>} />
-          <Stat label="Opened" value={new Date(d.opened_at).toLocaleString()} />
-          <Stat label={d.resolved_at ? 'Lasted' : 'Open for'} value={duration(d)} />
-          <Stat label="Peak error rate" value={pct(d.peak_error_rate)} />
-          <Stat label="Peak p95" value={ms(d.peak_p95_ms)} />
+          <Stat label="Opened" value={time(d.opened_at)} sub={new Date(d.opened_at).toLocaleDateString()} />
+          <Stat label={d.resolved_at ? 'Lasted' : 'Open for'} value={duration(d)}
+            sub={d.resolved_at ? `resolved ${time(d.resolved_at)}` : undefined} />
+          <Stat label="Peak error rate" value={pct(d.peak_error_rate)} bad={d.peak_error_rate > 0.05} />
+          <Stat label="Peak p95" value={ms(d.peak_p95_ms)} bad={(d.peak_p95_ms ?? 0) > 500} />
         </div>
-        <p className="muted small">
+        <p className="note">
           Fingerprint <code>{d.fingerprint}</code>. One unresolved incident per fingerprint, so a lasting problem updates this
           incident instead of opening new ones.
         </p>
@@ -59,7 +61,7 @@ function Body({ d }: { d: Detail }) {
           <tbody>
             {d.events.map((e, i) => (
               <tr key={i}>
-                <td>{time(e.recorded_at)}</td>
+                <td className="time">{time(e.recorded_at)}</td>
                 <td>
                   <span className={`pill ${e.kind === 'resolved' ? 'ok' : e.kind === 'recovering' ? 'warn' : 'bad'}`}>{e.kind}</span>
                 </td>
@@ -164,10 +166,12 @@ function MetricsChart({ d }: { d: Detail }) {
       <ResponsiveContainer width="100%" height={220}>
         <LineChart data={rows} margin={{ top: 5, right: 10, bottom: 0, left: -10 }}>
           <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-          <XAxis dataKey="t" tickFormatter={time} minTickGap={40} fontSize={11} />
-          <YAxis yAxisId="ms" fontSize={11} tickFormatter={(v: number) => `${Math.round(v)}`} />
-          <YAxis yAxisId="pct" orientation="right" fontSize={11} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
-          <Tooltip labelFormatter={(l) => time(String(l))} />
+          <XAxis dataKey="t" tickFormatter={time} minTickGap={40} {...axisProps} />
+          <YAxis yAxisId="ms" {...axisProps} tickFormatter={(v: number) => (v < 10 ? v.toFixed(1) : `${Math.round(v)}`)} />
+          <YAxis yAxisId="pct" orientation="right" {...axisProps} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
+          <Tooltip {...tooltipProps} labelFormatter={(l) => windowLabel(String(l))}
+            formatter={(v, name) => (typeof v === 'number' ? (String(name).startsWith('p95') ? `${Math.round(v)} ms` : `${v.toFixed(1)}%`) : v)} />
+          <Legend {...legendProps} />
           {inside.length > 0 && (
             <ReferenceArea yAxisId="ms" x1={inside[0].t} x2={rows[rows.indexOf(inside[inside.length - 1]) + 1]?.t ?? inside[inside.length - 1].t} fill="var(--bad)" fillOpacity={0.12} />
           )}
@@ -176,15 +180,16 @@ function MetricsChart({ d }: { d: Detail }) {
           <Line yAxisId="pct" dataKey="err" name="error rate (%)" stroke="#db2777" dot={false} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
-      <p className="muted small">Shaded: the unhealthy windows. Dashed line: the 500 ms p95 rule.</p>
+      <p className="note">Each point is one 30-second window. Shaded: the windows the detector judged unhealthy. Dashed line: the 500 ms p95 rule.</p>
     </section>
   )
 }
 
-function Stat({ label, value }: { label: string; value: ReactNode }) {
+function Stat({ label, value, sub, bad }: { label: string; value: ReactNode; sub?: string; bad?: boolean }) {
   return (
     <div className="stat">
-      <div className="stat-value small">{value}</div>
+      <div className={`stat-value ${bad ? 'bad' : ''}`}>{value}</div>
+      {sub && <div className="stat-sub">{sub}</div>}
       <div className="stat-label">{label}</div>
     </div>
   )

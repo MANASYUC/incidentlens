@@ -25,3 +25,40 @@ export function order(spans: Span[]): Row[] {
   return out
 }
 
+
+// isoParts splits an RFC 3339 time into whole epoch milliseconds and the
+// sub-millisecond rest. Date.parse drops the rest, which made a 1.3 ms root
+// span sit inside a "1.0 ms" trace and pushed tiny child spans off the end
+// of the waterfall. Keeping the parts apart avoids float rounding at 1e12.
+function isoParts(iso: string): [number, number] {
+  const m = /\.(\d+)/.exec(iso)
+  if (!m) return [Date.parse(iso), 0]
+  const frac = Number(`0.${m[1]}`) * 1000 // fractional seconds in ms
+  return [Date.parse(iso.replace(m[0], '')) + Math.floor(frac), frac - Math.floor(frac)]
+}
+
+// isoMs is the time in epoch milliseconds, sub-millisecond digits included.
+export function isoMs(iso: string): number {
+  const [whole, rest] = isoParts(iso)
+  return whole + rest
+}
+
+// timeline places each span on a 0..100% track. The trace spans from the
+// earliest start to the latest end, measured with sub-millisecond precision.
+export function timeline(spans: Span[]) {
+  const base = Math.min(...spans.map((s) => isoParts(s.start_time)[0]))
+  const offset = (s: Span) => {
+    const [whole, rest] = isoParts(s.start_time)
+    return whole - base + rest
+  }
+  const start = Math.min(...spans.map(offset))
+  const end = Math.max(...spans.map((s) => offset(s) + s.duration_ms))
+  const total = Math.max(end - start, 0.001)
+  const place = (s: Span) => {
+    const left = ((offset(s) - start) / total) * 100
+    const width = Math.max((s.duration_ms / total) * 100, 0.5)
+    // A minimum-width bar near the end is shifted left so it stays visible.
+    return { left: Math.min(left, 100 - width), width: Math.min(width, 100) }
+  }
+  return { total, place }
+}
