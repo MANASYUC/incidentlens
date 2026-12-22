@@ -7,7 +7,10 @@ package otlp
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +39,19 @@ func (r *Rejected) add(format string, args ...any) {
 	}
 }
 
+// validItem checks one converted item against the batch schema, so a single
+// bad span is rejected through partial_success instead of failing the
+// whole export with 400.
+func validItem(b telemetry.Batch) error {
+	b.SchemaVersion, b.BatchID = telemetry.SchemaVersion, "item"
+	err := b.Validate()
+	var ve *telemetry.ValidationError
+	if errors.As(err, &ve) && len(ve.Problems) > 0 {
+		return errors.New(ve.Problems[0])
+	}
+	return err
+}
+
 // Message joins the first reasons for the partial-success error_message.
 func (r *Rejected) Message() string { return strings.Join(r.Reasons, "; ") }
 
@@ -48,6 +64,9 @@ func ConvertTraces(req *coltrace.ExportTraceServiceRequest) ([]telemetry.Span, R
 		for _, ss := range rs.GetScopeSpans() {
 			for _, s := range ss.GetSpans() {
 				sp, err := convertSpan(service, s)
+				if err == nil {
+					err = validItem(telemetry.Batch{Spans: []telemetry.Span{sp}})
+				}
 				if err != nil {
 					rej.add("span %x: %v", s.GetSpanId(), err)
 					continue
@@ -132,6 +151,9 @@ func ConvertLogs(req *collogs.ExportLogsServiceRequest) ([]telemetry.Log, Reject
 		for _, sl := range rl.GetScopeLogs() {
 			for _, r := range sl.GetLogRecords() {
 				l, err := convertLog(service, r)
+				if err == nil {
+					err = validItem(telemetry.Batch{Logs: []telemetry.Log{l}})
+				}
 				if err != nil {
 					rej.add("log record: %v", err)
 					continue
@@ -180,8 +202,10 @@ func convertLog(service string, r *logspb.LogRecord) (telemetry.Log, error) {
 	// retried export deduplicates instead of storing the log twice.
 	h := sha256.New()
 	fmt.Fprintf(h, "%s|%d|%s|%s|%s|%s", service, ts, l.TraceID, l.SpanID, l.Level, msg)
-	for k, v := range attrs {
-		fmt.Fprintf(h, "|%s=%s", k, v) // order varies, but retries resend identical bytes
+	// Sorted keys: Go map order is random, and the ID must be the same
+	// every time the same record is sent, however it is batched.
+	for _, k := range slices.Sorted(maps.Keys(attrs)) {
+		fmt.Fprintf(h, "|%s=%s", k, attrs[k])
 	}
 	l.EventID = "otlp-" + hex.EncodeToString(h.Sum(nil))[:32]
 	return l, nil
