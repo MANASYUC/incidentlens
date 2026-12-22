@@ -87,20 +87,38 @@ type Edge struct {
 	SampleTraceID string `json:"sample_trace_id"`
 }
 
-// Graph returns edges from client spans that named a peer in [from, to).
+// Graph returns caller → callee edges from client spans in [from, to).
+//
+// The callee is named, in order of trust, by the server span the call
+// produced (its child in the same trace: that service reported itself),
+// then by the client's own peer attribute. So a call to an instrumented
+// service is drawn to that service even when the caller only knew an IP
+// address, and an uninstrumented dependency (a database) still appears
+// under its peer name.
 func (s *Store) Graph(ctx context.Context, from, to time.Time) ([]Edge, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT sv.name, sp.peer_service, count(*),
-		       count(*) FILTER (WHERE sp.status = 'error'),
-		       percentile_cont(0.95) WITHIN GROUP (ORDER BY sp.duration_ms),
+		WITH calls AS (
+		    SELECT sv.name AS caller, coalesce(callee.name, sp.peer_service) AS callee,
+		           sp.status, sp.duration_ms, sp.trace_id, sp.start_time
+		    FROM spans sp
+		    JOIN services sv USING (service_id)
+		    LEFT JOIN LATERAL (
+		        SELECT csv.name FROM spans ch JOIN services csv ON csv.service_id = ch.service_id
+		        WHERE ch.trace_id = sp.trace_id AND ch.parent_span_id = sp.span_id
+		          AND ch.kind = 'server' AND ch.service_id <> sp.service_id
+		        LIMIT 1
+		    ) callee ON true
+		    WHERE sp.kind = 'client' AND sp.start_time >= $1 AND sp.start_time < $2
+		)
+		SELECT caller, callee, count(*),
+		       count(*) FILTER (WHERE status = 'error'),
+		       percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms),
 		       -- The sample should show what the edge's colour claims: the most
 		       -- recent failing call if there was one, else the most recent call.
-		       (array_agg(sp.trace_id ORDER BY sp.status = 'error' DESC, sp.start_time DESC))[1]
-		FROM spans sp JOIN services sv USING (service_id)
-		WHERE sp.kind = 'client' AND sp.peer_service IS NOT NULL
-		  AND sp.start_time >= $1 AND sp.start_time < $2
-		GROUP BY sv.name, sp.peer_service
-		ORDER BY sv.name, sp.peer_service`, from, to)
+		       (array_agg(trace_id ORDER BY status = 'error' DESC, start_time DESC))[1]
+		FROM calls WHERE callee IS NOT NULL
+		GROUP BY caller, callee
+		ORDER BY caller, callee`, from, to)
 	if err != nil {
 		return nil, err
 	}
