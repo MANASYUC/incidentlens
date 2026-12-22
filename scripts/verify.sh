@@ -25,7 +25,8 @@ done
 step "1/4 Starting a fresh test stack (separate database)"
 # Remove any test stack left over from an earlier run (project $PROJECT only).
 compose down --volumes --remove-orphans >/dev/null 2>&1 || true
-DETECT_INTERVAL=5s compose up -d --build --wait || fail "the stack did not start; see: docker compose -p $PROJECT logs"
+# AI_MODEL=stub runs the AI investigation path without a key or a model call.
+AI_ENABLED=true AI_MODEL=stub DETECT_INTERVAL=5s compose up -d --build --wait || fail "the stack did not start; see: docker compose -p $PROJECT logs"
 for _ in $(seq 1 120); do
   curl -fsS localhost:5173/api/readyz >/dev/null 2>&1 && break
   sleep 2

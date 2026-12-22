@@ -55,11 +55,13 @@ func run(logger *slog.Logger) error {
 		q := queue.New(pool)
 		q.MaxPending = cfg.MaxPendingJobs
 		api = httpapi.NewServer(pool, logger, version).WithDeps(httpapi.Deps{
-			Store:       storage.New(pool),
-			Queue:       q,
-			IngestToken: cfg.IngestToken,
-			Incidents:   incidents.NewStore(pool),
-			Evidence:    investigate.NewCollector(pool, incidents.DefaultRules()),
+			Store:          storage.New(pool),
+			Queue:          q,
+			IngestToken:    cfg.IngestToken,
+			Incidents:      incidents.NewStore(pool),
+			Evidence:       investigate.NewCollector(pool, incidents.DefaultRules()),
+			Investigations: investigate.NewJobs(pool),
+			AIModel:        aiModel(cfg),
 			Scenarios: &scenarios.Controller{Pool: pool, Targets: scenarios.Targets{
 				Checkout: cfg.DemoCheckoutURL, Payment: cfg.DemoPaymentURL,
 				Inventory: cfg.DemoInventoryURL, Traffic: cfg.DemoTrafficURL,
@@ -116,4 +118,12 @@ func run(logger *slog.Logger) error {
 		_ = otlpSrv.Shutdown(shutdownCtx)
 	}
 	return srv.Shutdown(shutdownCtx)
+}
+
+// aiModel is the model AI investigations will use, or "" when they are off.
+func aiModel(cfg config.Config) string {
+	if !cfg.AIEnabled {
+		return ""
+	}
+	return cfg.AIModel
 }

@@ -5,7 +5,7 @@ import { defineConfig } from 'vite'
 // forwards it to the Go API. That avoids CORS and keeps one origin.
 const apiTarget = process.env.API_URL ?? 'http://localhost:8080'
 // Local development convenience only: when DEMO_ADMIN_TOKEN is set, the dev
-// proxy adds it to demo-control requests. A production build never has it,
+// proxy adds it to demo-control and AI investigation requests. A production build never has it,
 // so the dashboard asks for the token instead.
 const demoToken = process.env.DEMO_ADMIN_TOKEN
 
@@ -19,7 +19,7 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/api/, ''),
         configure: (proxy) => {
           proxy.on('proxyReq', (req, incoming) => {
-            if (demoToken && /^(\/api)?\/v1\/demo\//.test(incoming.url ?? '') && !req.getHeader('authorization')) {
+            if (demoToken && /^(\/api)?\/v1\/(demo\/|incidents\/\d+\/investigations)/.test(incoming.url ?? '') && !req.getHeader('authorization')) {
               req.setHeader('Authorization', `Bearer ${demoToken}`)
             }
           })

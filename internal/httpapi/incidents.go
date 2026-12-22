@@ -20,6 +20,14 @@ func (s *Server) registerIncidents(mux *http.ServeMux) {
 	if s.deps.Evidence != nil {
 		mux.HandleFunc("GET /v1/incidents/{id}/report", s.handleReport)
 	}
+	if s.deps.Investigations != nil {
+		mux.HandleFunc("GET /v1/incidents/{id}/investigations", s.handleInvestigations)
+		mux.HandleFunc("GET /v1/investigations/{id}", s.handleInvestigation)
+		// A model call costs money, so starting one needs the admin token.
+		if s.deps.DemoAdminToken != "" {
+			mux.Handle("POST /v1/incidents/{id}/investigations", RequireBearer(s.deps.DemoAdminToken, http.HandlerFunc(s.handleStartInvestigation)))
+		}
+	}
 	if s.deps.Scenarios != nil && s.deps.DemoAdminToken != "" {
 		mux.HandleFunc("GET /v1/demo/status", s.handleDemoStatus)
 		auth := func(h http.HandlerFunc) http.Handler { return RequireBearer(s.deps.DemoAdminToken, h) }
@@ -153,4 +161,75 @@ func (s *Server) handleDemoReset(w http.ResponseWriter, r *http.Request) {
 	}
 	s.logger.Info("demo reset")
 	writeJSON(w, http.StatusOK, map[string]string{"status": "reset"})
+}
+
+// InvestigationsResponse is GET /v1/incidents/{id}/investigations.
+type InvestigationsResponse struct {
+	// Enabled says whether AI investigation is configured on this server.
+	Enabled        bool                        `json:"enabled"`
+	Model          string                      `json:"model,omitempty"`
+	Investigations []investigate.Investigation `json:"investigations"`
+}
+
+func (s *Server) handleInvestigations(w http.ResponseWriter, r *http.Request) {
+	id, ok := incidentID(w, r)
+	if !ok {
+		return
+	}
+	list, err := s.deps.Investigations.List(r.Context(), id, 20)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, InvestigationsResponse{Enabled: s.deps.AIModel != "", Model: s.deps.AIModel, Investigations: list})
+}
+
+func (s *Server) handleStartInvestigation(w http.ResponseWriter, r *http.Request) {
+	id, ok := incidentID(w, r)
+	if !ok {
+		return
+	}
+	if s.deps.AIModel == "" {
+		WriteError(w, http.StatusServiceUnavailable, "ai_disabled",
+			"AI investigation is off; set ANTHROPIC_API_KEY for the api and worker to turn it on")
+		return
+	}
+	if _, err := s.deps.Incidents.Get(r.Context(), id); errors.Is(err, incidents.ErrNotFound) {
+		WriteError(w, http.StatusNotFound, "not_found", "incident not found")
+		return
+	} else if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	inv, created, err := s.deps.Investigations.Request(r.Context(), id, s.deps.AIModel)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	status := http.StatusAccepted
+	if !created {
+		status = http.StatusOK // one is already queued or running
+	}
+	if created {
+		s.logger.Info("investigation requested", "incident_id", id, "investigation_id", inv.ID, "model", inv.Model)
+	}
+	writeJSON(w, status, inv)
+}
+
+func (s *Server) handleInvestigation(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		WriteError(w, http.StatusBadRequest, "invalid_request", "investigation id must be a positive integer")
+		return
+	}
+	inv, err := s.deps.Investigations.Get(r.Context(), id)
+	if errors.Is(err, investigate.ErrNoInvestigation) {
+		WriteError(w, http.StatusNotFound, "not_found", "investigation not found")
+		return
+	}
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, inv)
 }

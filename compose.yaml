@@ -56,6 +56,10 @@ services:
       DEMO_PAYMENT_URL: http://payment:8081
       DEMO_INVENTORY_URL: http://inventory:8082
       DEMO_TRAFFIC_URL: http://traffic:8084
+      # AI investigation turns on when ANTHROPIC_API_KEY is set in your shell or .env.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_ENABLED: ${AI_ENABLED:-}
+      AI_MODEL: ${AI_MODEL:-claude-opus-5-6}
     ports:
       - "8080:8080"
       - "4318:4318" # OTLP/HTTP
@@ -70,6 +74,10 @@ services:
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
       ENVIRONMENT: ${ENVIRONMENT:-local}
       DETECT_INTERVAL: ${DETECT_INTERVAL:-15s}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_ENABLED: ${AI_ENABLED:-}
+      AI_MODEL: ${AI_MODEL:-claude-opus-5-6}
+      AI_EFFORT: ${AI_EFFORT:-medium}
     depends_on:
       migrate:
         condition: service_completed_successfully

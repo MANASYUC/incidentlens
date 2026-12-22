@@ -211,3 +211,24 @@ func TestValidate(t *testing.T) {
 		t.Errorf("an empty report should fail on summary, impact and hypotheses: %v", ps)
 	}
 }
+
+func TestCheckNumbers(t *testing.T) {
+	e := evidence()
+	r := Deterministic(e)
+	if w := CheckNumbers(r, e); len(w) != 0 {
+		t.Errorf("the deterministic report's own numbers should all check out: %v", w)
+	}
+	r = Report{
+		Summary:        "Error rate peaked at 83% (82.7%) with p95 1.5 ms; 95% of failures were inside payment.",
+		ObservedImpact: Statement{Text: "Error rate reached 64.2% and p95 hit 2.4 s."},
+	}
+	w := CheckNumbers(r, e)
+	var got []string
+	for _, p := range w {
+		got = append(got, p.String())
+	}
+	want := []string{`observed_impact: "64.2%" matches no computed percentage`, `observed_impact: "2.4 s" matches no computed duration`}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

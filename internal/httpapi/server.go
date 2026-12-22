@@ -39,6 +39,10 @@ type Deps struct {
 	Incidents *incidents.Store
 	// Evidence serves an incident's evidence and deterministic report.
 	Evidence *investigate.Collector
+	// Investigations stores AI investigation jobs. AIModel is the model the
+	// worker will use; empty means AI investigation is off.
+	Investigations *investigate.Jobs
+	AIModel        string
 	// Scenarios serves the demo endpoints, guarded by DemoAdminToken.
 	// They are off unless both are set.
 	Scenarios      *scenarios.Controller

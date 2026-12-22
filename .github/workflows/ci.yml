@@ -126,6 +126,9 @@ jobs:
         working-directory: .
         env:
           DETECT_INTERVAL: 5s
+          # The keyless stub runs the whole AI path without a model call.
+          AI_ENABLED: "true"
+          AI_MODEL: stub
         run: |
           docker compose up -d --build --wait
           for i in $(seq 1 120); do curl -fsS localhost:5173/api/readyz && break; sleep 2; done

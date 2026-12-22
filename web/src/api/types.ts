@@ -202,5 +202,28 @@ export type ReportResponse = {
   kind: 'deterministic' | 'ai'
   report: Report
   evidence: Evidence
-  problems: { field: string; message: string }[]
+  problems: Problem[]
 }
+
+export type Problem = { field: string; message: string }
+
+export type Investigation = {
+  investigation_id: number
+  incident_id: number
+  state: 'pending' | 'running' | 'succeeded' | 'failed'
+  attempts: number
+  model: string
+  report: Report | null
+  problems: Problem[]
+  warnings: Problem[]
+  error: string | null
+  input_tokens: number | null
+  output_tokens: number | null
+  duration_ms: number | null
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  evidence?: Evidence
+}
+
+export type InvestigationsResponse = { enabled: boolean; model?: string; investigations: Investigation[] }

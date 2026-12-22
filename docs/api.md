@@ -40,6 +40,9 @@ Base URL: `http://localhost:8080`. All responses are JSON. Every response carrie
 | GET | `/v1/incidents?status=active\|open\|recovering\|resolved&limit=` | Newest first |
 | GET | `/v1/incidents/{id}` | Incident plus `events` (timeline with the window each was judged on), `related` (incidents sharing traces) and `sample_traces` |
 | GET | `/v1/incidents/{id}/report` | Evidence-only investigation: `report` (summary, observed impact, possible causes with confidence and cited evidence IDs, checks, limitations), the `evidence` bundle it was computed from, and `problems` from citation validation. Recomputed on each request |
+| GET | `/v1/incidents/{id}/investigations` | AI investigations of an incident, newest first, plus `enabled` and `model` |
+| POST | `/v1/incidents/{id}/investigations` | Queue an AI investigation (admin token). 202 with the new job, 200 with the one already queued or running, 503 `ai_disabled` when no key is configured |
+| GET | `/v1/investigations/{id}` | One investigation: state, report, citation `problems` (fail it), number `warnings` (don't), model, tokens, duration, and the `evidence` bundle the model was given |
 | GET | `/v1/demo/status` | Scenario catalog and recent runs. Only when `DEMO_ADMIN_TOKEN` is set |
 | POST | `/v1/demo/scenarios` | `{"scenario": "payment_db_slowdown", "duration_seconds": 180}` (max 600). Bearer `DEMO_ADMIN_TOKEN`. 201 with the run |
 | POST | `/v1/demo/reset` | Clears every fault and burst. Bearer `DEMO_ADMIN_TOKEN` |
