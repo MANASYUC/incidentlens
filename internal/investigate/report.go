@@ -105,7 +105,7 @@ func Deterministic(e *Evidence) Report {
 func impact(e *Evidence) Statement {
 	svc := e.Incident.Service
 	var parts []string
-	var ids []string
+	ids := []string{} // never null in JSON, even with no telemetry left
 	if peak := peakWindow(e, func(w MetricWindow) float64 { return w.ErrorRate }); peak != nil && hasProblem(e, "errors") {
 		s := fmt.Sprintf("error rate peaked at %s", percent(peak.ErrorRate))
 		if e.Baseline.ErrorRate != nil {

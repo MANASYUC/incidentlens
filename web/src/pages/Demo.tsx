@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { ApiError, apiGet, apiSend } from '../api/client'
 import type { Scenario, ScenarioRun } from '../api/types'
 import { usePoll } from '../api/usePoll'
+import { AdminPrompt } from '../components/SignIn'
 import { Loadable, PageHeader } from '../components/Status'
 import { ago, time } from '../format'
 import { href } from '../router'
 
-const TOKEN_KEY = 'incidentlens.demoToken'
 const DURATION_KEY = 'incidentlens.demoMinutes'
 
 // Demo controls start one allowlisted failure scenario at a time against the
@@ -24,8 +24,7 @@ export function Demo() {
   }
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState<{ text: string; bad?: boolean }>()
-  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) ?? '')
-  const [needToken, setNeedToken] = useState(false)
+  const [needAdmin, setNeedAdmin] = useState(false)
 
   async function act(label: string, call: () => Promise<unknown>, ok: string) {
     setBusy(label)
@@ -33,25 +32,25 @@ export function Demo() {
     try {
       await call()
       setMessage({ text: ok })
-      setNeedToken(false)
+      setNeedAdmin(false)
       status.refresh()
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setNeedToken(true)
-      setMessage({ text: e instanceof Error ? e.message : String(e), bad: true })
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setNeedAdmin(true)
+      else setMessage({ text: e instanceof Error ? e.message : String(e), bad: true })
     } finally {
       setBusy('')
     }
   }
   const start = (s: Scenario) =>
-    act(s.name, () => apiSend('POST', '/v1/demo/scenarios', { scenario: s.name, duration_seconds: minutes * 60 }, token || undefined),
+    act(s.name, () => apiSend('POST', '/v1/demo/scenarios', { scenario: s.name, duration_seconds: minutes * 60 }),
       `${s.title} started for ${minutes} min. An incident should open within about a minute and a half.`)
-  const reset = () => act('reset', () => apiSend('POST', '/v1/demo/reset', undefined, token || undefined), 'All faults cleared.')
+  const reset = () => act('reset', () => apiSend('POST', '/v1/demo/reset', undefined), 'All faults cleared.')
 
   if (status.error instanceof ApiError && status.error.status === 404) {
     return (
       <>
         <PageHeader title="Demo controls" />
-        <div className="panel muted">Demo controls are turned off on this server (DEMO_ADMIN_TOKEN is not set).</div>
+        <div className="panel muted">Demo controls are turned off on this server: it runs without the demo application.</div>
       </>
     )
   }
@@ -74,22 +73,7 @@ export function Demo() {
         </button>
       </PageHeader>
 
-      {needToken && (
-        <div className="panel warn">
-          <label>
-            Demo admin token{' '}
-            <input
-              type="password"
-              value={token}
-              onChange={(e) => {
-                setToken(e.target.value)
-                sessionStorage.setItem(TOKEN_KEY, e.target.value)
-              }}
-            />
-          </label>{' '}
-          <span className="small">The server rejected the request. Enter DEMO_ADMIN_TOKEN and try again.</span>
-        </div>
-      )}
+      {needAdmin && <AdminPrompt action="control the demo" onDone={() => setNeedAdmin(false)} />}
       {message && <div className={`panel ${message.bad ? 'bad' : ''}`} role="status">{message.text}</div>}
       {active && (
         <div className="panel warn">

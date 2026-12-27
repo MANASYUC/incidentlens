@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { apiGet, apiSend } from '../api/client'
+import { ApiError, apiGet, apiSend } from '../api/client'
 import type { Evidence, Investigation as Inv, InvestigationsResponse, Problem, Report, ReportResponse } from '../api/types'
 import { usePoll } from '../api/usePoll'
 import { ms } from '../format'
 import { cite } from '../lib/report'
-
-const TOKEN_KEY = 'incidentlens.demoToken'
+import { AdminPrompt } from './SignIn'
 
 // Investigation shows two reports on the same evidence: one computed by
 // rules, one written by Claude. Every claim links to the records behind it.
@@ -58,15 +57,17 @@ function AIReport({ id }: { id: number }) {
   )
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string>()
+  const [needAdmin, setNeedAdmin] = useState(false)
 
   const start = async () => {
     setStarting(true)
     setStartError(undefined)
     try {
-      await apiSend('POST', `/v1/incidents/${id}/investigations`, undefined, sessionStorage.getItem(TOKEN_KEY) || undefined)
+      await apiSend('POST', `/v1/incidents/${id}/investigations`)
       list.refresh()
     } catch (e) {
-      setStartError((e as Error).message)
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setNeedAdmin(true)
+      else setStartError((e as Error).message)
     } finally {
       setStarting(false)
     }
@@ -106,6 +107,7 @@ function AIReport({ id }: { id: number }) {
           </span>
         )}
       </div>
+      {needAdmin && <AdminPrompt action="run an AI investigation" onDone={() => setNeedAdmin(false)} />}
       {latest?.state === 'failed' && (
         <p className="pill bad" role="alert">
           The investigation failed: {latest.error}
@@ -216,8 +218,8 @@ function Basis({ ev }: { ev: Evidence }) {
   )
 }
 
-function Cites({ ids, ev }: { ids: string[]; ev?: Evidence }) {
-  if (ids.length === 0) return null
+function Cites({ ids, ev }: { ids: string[] | null; ev?: Evidence }) {
+  if (!ids?.length) return null // reports saved by older versions can hold null
   return (
     <span className="cites">
       {ids.map((id) => {

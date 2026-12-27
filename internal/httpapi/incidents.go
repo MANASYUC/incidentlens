@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -24,16 +25,19 @@ func (s *Server) registerIncidents(mux *http.ServeMux) {
 		mux.HandleFunc("GET /v1/incidents/{id}/investigations", s.handleInvestigations)
 		mux.HandleFunc("GET /v1/investigations/{id}", s.handleInvestigation)
 		// A model call costs money, so starting one needs the admin token.
-		if s.deps.DemoAdminToken != "" {
-			mux.Handle("POST /v1/incidents/{id}/investigations", RequireBearer(s.deps.DemoAdminToken, http.HandlerFunc(s.handleStartInvestigation)))
+		if s.auth.AdminToken != "" {
+			mux.Handle("POST /v1/incidents/{id}/investigations", s.auth.requireAdmin(s.handleStartInvestigation))
 		}
 	}
-	if s.deps.Scenarios != nil && s.deps.DemoAdminToken != "" {
+	if s.demoEnabled() {
 		mux.HandleFunc("GET /v1/demo/status", s.handleDemoStatus)
-		auth := func(h http.HandlerFunc) http.Handler { return RequireBearer(s.deps.DemoAdminToken, h) }
-		mux.Handle("POST /v1/demo/scenarios", auth(s.handleStartScenario))
-		mux.Handle("POST /v1/demo/reset", auth(s.handleDemoReset))
+		mux.Handle("POST /v1/demo/scenarios", s.auth.requireAdmin(s.handleStartScenario))
+		mux.Handle("POST /v1/demo/reset", s.auth.requireAdmin(s.handleDemoReset))
 	}
+}
+
+func (s *Server) demoEnabled() bool {
+	return s.deps.Scenarios != nil && s.auth.AdminToken != ""
 }
 
 var incidentStatuses = map[string]bool{"": true, "active": true, "open": true, "recovering": true, "resolved": true}
@@ -201,7 +205,12 @@ func (s *Server) handleStartInvestigation(w http.ResponseWriter, r *http.Request
 		s.internalError(w, err)
 		return
 	}
-	inv, created, err := s.deps.Investigations.Request(r.Context(), id, s.deps.AIModel)
+	inv, created, err := s.deps.Investigations.Request(r.Context(), id, s.deps.AIModel, s.deps.AIDailyLimit)
+	if errors.Is(err, investigate.ErrDailyLimit) {
+		WriteError(w, http.StatusTooManyRequests, "ai_daily_limit",
+			fmt.Sprintf("the limit of %d AI investigations in 24 hours is used up (AI_DAILY_LIMIT)", s.deps.AIDailyLimit))
+		return
+	}
 	if err != nil {
 		s.internalError(w, err)
 		return

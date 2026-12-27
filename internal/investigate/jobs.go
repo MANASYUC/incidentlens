@@ -16,6 +16,9 @@ import (
 // ErrNoInvestigation is returned for an unknown investigation.
 var ErrNoInvestigation = errors.New("investigation not found")
 
+// ErrDailyLimit means the cap on investigations per 24 hours is reached.
+var ErrDailyLimit = errors.New("daily investigation limit reached")
+
 // Investigation is one AI investigation request and its outcome.
 type Investigation struct {
 	ID           int64      `json:"investigation_id"`
@@ -76,17 +79,27 @@ func scanInv(row pgx.Row, extra ...any) (*Investigation, error) {
 
 // Request queues an investigation of an incident. If one is already queued
 // or running for it, that one is returned with created false, so repeated
-// clicks never pay for duplicate model calls.
-func (j *Jobs) Request(ctx context.Context, incidentID int64, model string) (*Investigation, bool, error) {
+// clicks never pay for duplicate model calls. dailyLimit caps how many are
+// started per 24 hours across all incidents (0 means no cap); requests
+// racing for the last place can exceed it by a few, which is acceptable for
+// a spending guard.
+func (j *Jobs) Request(ctx context.Context, incidentID int64, model string, dailyLimit int) (*Investigation, bool, error) {
 	inv, err := scanInv(j.pool.QueryRow(ctx, `
-		INSERT INTO investigations (incident_id, model) VALUES ($1, $2) RETURNING `+invCols, incidentID, model))
+		INSERT INTO investigations (incident_id, model)
+		SELECT $1, $2 WHERE $3 = 0
+		    OR (SELECT count(*) FROM investigations WHERE created_at > now() - interval '24 hours') < $3
+		RETURNING `+invCols, incidentID, model, dailyLimit))
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // one active per incident
-		inv, err = scanInv(j.pool.QueryRow(ctx, `
-			SELECT `+invCols+` FROM investigations WHERE incident_id = $1 AND state IN ('pending', 'running')`, incidentID))
-		return inv, false, err
+	overLimit := errors.Is(err, pgx.ErrNoRows)
+	if !overLimit && !(errors.As(err, &pgErr) && pgErr.Code == "23505") { // 23505: one active per incident
+		return inv, err == nil, err
 	}
-	return inv, err == nil, err
+	inv, err = scanInv(j.pool.QueryRow(ctx, `
+		SELECT `+invCols+` FROM investigations WHERE incident_id = $1 AND state IN ('pending', 'running')`, incidentID))
+	if overLimit && errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, ErrDailyLimit
+	}
+	return inv, false, err
 }
 
 // List returns an incident's investigations, newest first.

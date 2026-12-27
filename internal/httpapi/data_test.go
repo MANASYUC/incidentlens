@@ -194,3 +194,34 @@ func TestIngestRejectsUnstorableInput(t *testing.T) {
 		}
 	}
 }
+
+// A full queue pushes back with 503 and Retry-After, and takes work again
+// once there is room.
+func TestIngestPushesBackWhenTheQueueIsFull(t *testing.T) {
+	pool := testdb.New(t)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	q := queue.New(pool)
+	q.MaxPending = 2
+	h := NewServer(pool, logger, "test").WithDeps(Deps{Queue: q}).Routes()
+	send := func(id string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(telemetry.Batch{SchemaVersion: 1, BatchID: id, Logs: []telemetry.Log{
+			{EventID: id, Timestamp: time.Now(), Service: "checkout", Level: "info", Message: "m"}}})
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/telemetry/batches", bytes.NewReader(body)))
+		return rec
+	}
+	for _, id := range []string{"a", "b"} {
+		if rec := send(id); rec.Code != http.StatusAccepted {
+			t.Fatalf("%s = %d", id, rec.Code)
+		}
+	}
+	if rec := send("c"); rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
+		t.Errorf("full queue = %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	if _, err := worker.New(worker.Config{}, q, storage.New(pool), logger).ProcessOne(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if rec := send("c"); rec.Code != http.StatusAccepted {
+		t.Errorf("after draining one = %d, want 202", rec.Code)
+	}
+}

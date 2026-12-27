@@ -1,7 +1,10 @@
 import { useState } from 'react'
-import { apiGet } from './api/client'
+import { apiGet, apiSend } from './api/client'
 import type { HealthResponse } from './api/health'
+import { SessionContext, useSessionState, type Session } from './api/session'
 import { usePoll } from './api/usePoll'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { SignInPage } from './components/SignIn'
 import { Demo } from './pages/Demo'
 import { IncidentDetail } from './pages/IncidentDetail'
 import { Incidents } from './pages/Incidents'
@@ -22,6 +25,18 @@ const NAV = [
 ]
 
 export default function App() {
+  const state = useSessionState()
+  const { session, failed, setSession } = state
+  if (!session && !failed) return null // a moment, until the first answer
+  const signedOut = session?.auth_required && session.role === 'none'
+  return (
+    <SessionContext value={state}>
+      {signedOut ? <SignInPage /> : <Dashboard session={session} onSignOut={async () => setSession(await apiSend<Session>('DELETE', '/v1/session'))} />}
+    </SessionContext>
+  )
+}
+
+function Dashboard({ session, onSignOut }: { session: Session | undefined; onSignOut: () => void }) {
   const route = useRoute()
   const [minutes, setMinutes] = useState(15)
   const ready = usePoll((signal) => apiGet<HealthResponse>('/readyz', undefined, signal), [], 10000)
@@ -54,7 +69,7 @@ export default function App() {
     <div className="layout">
       <nav className="sidebar">
         <div className="brand">IncidentLens</div>
-        {NAV.map((n) => (
+        {NAV.filter((n) => n.path !== 'demo' || session?.demo !== false).map((n) => (
           <a key={n.label} href={href(n.path)} className={(section ?? '') === n.path ? 'active' : ''}>
             {n.label}
           </a>
@@ -62,8 +77,15 @@ export default function App() {
         <div className={`api-status ${apiOk ? 'good' : 'bad'}`} title={ready.error?.message}>
           ● API {apiOk ? 'connected' : ready.loading ? 'connecting' : 'unreachable'}
         </div>
+        {session && session.role !== 'none' && (
+          <button className="signout small" onClick={onSignOut}>
+            Sign out ({session.role})
+          </button>
+        )}
       </nav>
-      <main className="content">{body}</main>
+      <main className="content">
+        <ErrorBoundary key={route.path.join('/')}>{body}</ErrorBoundary>
+      </main>
     </div>
   )
 }

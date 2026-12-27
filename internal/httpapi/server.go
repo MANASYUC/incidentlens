@@ -27,6 +27,7 @@ type Server struct {
 	logger  *slog.Logger
 	version string
 	deps    Deps
+	auth    *Auth
 }
 
 // Deps are the optional dependencies of the data-plane endpoints. Routes
@@ -43,22 +44,26 @@ type Deps struct {
 	// worker will use; empty means AI investigation is off.
 	Investigations *investigate.Jobs
 	AIModel        string
-	// Scenarios serves the demo endpoints, guarded by DemoAdminToken.
-	// They are off unless both are set.
-	Scenarios      *scenarios.Controller
-	DemoAdminToken string
-	// Extra registers more routes (incidents, investigations, demo controls).
-	Extra []func(mux *http.ServeMux)
+	// AIDailyLimit caps investigations started per 24 hours. Zero means no cap.
+	AIDailyLimit int
+	// Scenarios serves the demo endpoints. They are off when it is nil or
+	// Auth has no admin token.
+	Scenarios *scenarios.Controller
+	// Auth guards reads and actions. Nil leaves reads open and actions off.
+	Auth *Auth
 }
 
 // NewServer builds a Server. db may be nil.
 func NewServer(db Pinger, logger *slog.Logger, version string) *Server {
-	return &Server{db: db, logger: logger, version: version}
+	return &Server{db: db, logger: logger, version: version, auth: NewAuth("", "", "", false)}
 }
 
 // WithDeps attaches data-plane dependencies.
 func (s *Server) WithDeps(d Deps) *Server {
 	s.deps = d
+	if d.Auth != nil {
+		s.auth = d.Auth
+	}
 	return s
 }
 
@@ -75,6 +80,9 @@ func (s *Server) Routes() http.Handler {
 	// Go 1.22+ ServeMux supports method and path patterns directly.
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /readyz", s.handleReady)
+	mux.HandleFunc("GET /v1/session", s.handleGetSession)
+	mux.HandleFunc("POST /v1/session", s.handleSignIn)
+	mux.HandleFunc("DELETE /v1/session", s.handleSignOut)
 	if s.deps.Queue != nil {
 		mux.Handle("POST /v1/telemetry/batches", s.requireIngestToken(http.HandlerFunc(s.handleIngest)))
 		mux.HandleFunc("GET /v1/ingestion", s.handleIngestionStats)
@@ -88,10 +96,13 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("GET /v1/logs", s.handleLogs)
 	}
 	s.registerIncidents(mux)
-	for _, register := range s.deps.Extra {
-		register(mux)
-	}
-	return s.requestID(s.logRequests(mux))
+	// A browser sends the session cookie by itself, so requests that change
+	// something must come from the dashboard's own origin.
+	csrf := http.NewCrossOriginProtection()
+	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		WriteError(w, http.StatusForbidden, "cross_origin", "cross-origin request refused")
+	}))
+	return s.requestID(s.logRequests(csrf.Handler(s.auth.requireRead(mux))))
 }
 
 // handleHealth reports that the process is up. It never touches
