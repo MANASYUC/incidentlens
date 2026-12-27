@@ -66,8 +66,16 @@ func drain(t *testing.T, w *Worker) {
 			t.Fatalf("ProcessOne: %v", err)
 		}
 		if !ok {
+			recompute(t, w.store)
 			return
 		}
+	}
+}
+
+func recompute(t *testing.T, s *storage.Store) {
+	t.Helper()
+	if _, err := s.RecomputeMetrics(context.Background()); err != nil {
+		t.Fatalf("RecomputeMetrics: %v", err)
 	}
 }
 
@@ -133,6 +141,7 @@ func TestConcurrentWorkersNoDuplicates(t *testing.T) {
 		wg.Go(func() { drain(t, w) })
 	}
 	wg.Wait()
+	recompute(t, store) // one of the two may have skipped its turn
 
 	if n := count(t, pool, `SELECT count(*) FROM telemetry_jobs WHERE state = 'done'`); n != 40 {
 		t.Errorf("done jobs = %d, want 40", n)
@@ -172,10 +181,10 @@ func TestCrashBeforeCompleteIsRecovered(t *testing.T) {
 	}
 }
 
-// Worker A holds its transaction open after writing; worker B writes spans
-// for the same window meanwhile. Without the per-window advisory lock, B
-// computes the window without A's spans and overwrites A's numbers.
-func TestOverlappingWindowWritesDoNotLoseCounts(t *testing.T) {
+// Metrics are recomputed while another worker's batch for the same window is
+// written but not committed. The recompute cannot see it, so the batch's own
+// mark must bring the window up to date afterwards.
+func TestRecomputeDuringAnOpenWriteDoesNotLoseCounts(t *testing.T) {
 	pool := testdb.New(t)
 	q, store := queue.New(pool), storage.New(pool)
 	base := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
@@ -191,26 +200,34 @@ func TestOverlappingWindowWritesDoNotLoseCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	written, commit := make(chan struct{}), make(chan struct{})
 	slow := New(Config{BeforeComplete: func(context.Context, *queue.Job) error {
-		time.Sleep(300 * time.Millisecond)
+		close(written)
+		<-commit
 		return nil
 	}}, q, store, quiet)
-	fast := New(Config{}, q, store, quiet)
-
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		if _, err := slow.ProcessOne(context.Background()); err != nil {
 			t.Error(err)
 		}
 	})
-	time.Sleep(100 * time.Millisecond)
-	if _, err := fast.ProcessOne(context.Background()); err != nil {
+	<-written
+	if _, err := New(Config{}, q, store, quiet).ProcessOne(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	recompute(t, store)
+	if n := count(t, pool, `SELECT request_count FROM metric_windows`); n != 10 {
+		t.Errorf("before the slow commit: request_count = %d, want 10", n)
+	}
+	close(commit)
 	wg.Wait()
-
+	recompute(t, store)
 	if n := count(t, pool, `SELECT request_count FROM metric_windows`); n != 20 {
 		t.Errorf("request_count = %d, want 20", n)
+	}
+	if n, err := store.RecomputeMetrics(t.Context()); n != 0 || err != nil {
+		t.Errorf("nothing changed, yet %d windows were recomputed (err %v)", n, err)
 	}
 }
 
@@ -305,6 +322,7 @@ func TestRepeatedRestartsLoseNothing(t *testing.T) {
 		New(cfg, q, store, quiet).Run(ctx)
 		stop()
 	}
+	recompute(t, store)
 	if n := count(t, pool, `SELECT count(*) FROM spans`); n != batches*perBatch {
 		t.Errorf("spans = %d, want %d", n, batches*perBatch)
 	}

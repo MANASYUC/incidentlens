@@ -1,0 +1,174 @@
+# The release: built images, a reverse proxy, real secrets, one open port.
+#   deploy/setup.sh                      # once: writes deploy/.env
+#   docker compose -f deploy/compose.yaml up -d --build
+# Guide, backups, upgrades and rollback: docs/runbook.md
+#
+# Only `web` is published. It listens on BIND_ADDRESS, 127.0.0.1 by default.
+# Not "incidentlens": that is the development stack's project name in a clone
+# called incidentlens, and sharing it would mean sharing its database volume.
+name: incidentlens-release
+
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+x-demo: &demo
+  <<: *service
+  profiles: [demo]
+  networks: [app, demo-data]
+  mem_limit: 128m
+
+x-demo-env: &demo-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://api:4318
+  OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer%20${INGEST_TOKEN}
+  ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-}
+  DEMO_DATABASE_URL: postgres://demo:demo@demo-db:5432/demo?sslmode=disable
+
+services:
+  web:
+    <<: *service
+    image: incidentlens/web:${VERSION:-latest}
+    build: { context: .., dockerfile: deploy/web.Dockerfile }
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?run deploy/setup.sh first}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8088}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-8443}:443"
+    volumes:
+      - caddy_data:/data # certificates
+      - caddy_config:/config
+    networks: [app]
+    mem_limit: 128m
+    depends_on: [api]
+    healthcheck: # the API image has no shell, so this checks both
+      test: ["CMD", "wget", "-qO-", "http://api:8080/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *service
+    image: incidentlens/api:${VERSION:-latest}
+    build: { context: .., args: { CMD: ./cmd/api, VERSION: "${VERSION:-latest}" } }
+    environment:
+      PRODUCTION: "true" # refuse to start with missing or weak secrets
+      TRUST_PROXY: "true"
+      DATABASE_URL: postgres://incidentlens_app:${APP_DB_PASSWORD}@postgres:5432/incidentlens?sslmode=disable
+      INGEST_TOKEN: ${INGEST_TOKEN}
+      DASHBOARD_TOKEN: ${DASHBOARD_TOKEN}
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+      SESSION_SECRET: ${SESSION_SECRET}
+      # Set only with the demo profile. Without them the demo controls do not exist.
+      DEMO_ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-}
+      DEMO_CHECKOUT_URL: ${DEMO_CHECKOUT_URL:-}
+      DEMO_PAYMENT_URL: http://payment:8081
+      DEMO_INVENTORY_URL: http://inventory:8082
+      DEMO_TRAFFIC_URL: http://traffic:8084
+      # The API only learns that AI is on; the key goes to the worker alone.
+      AI_ENABLED: ${AI_ENABLED:-${ANTHROPIC_API_KEY:+true}}
+      AI_MODEL: ${AI_MODEL:-claude-opus-5-6}
+      AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-50}
+    networks: [app, data]
+    mem_limit: 512m
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  worker:
+    <<: *service
+    image: incidentlens/worker:${VERSION:-latest}
+    build: { context: .., args: { CMD: ./cmd/worker, VERSION: "${VERSION:-latest}" } }
+    environment:
+      DATABASE_URL: postgres://incidentlens_app:${APP_DB_PASSWORD}@postgres:5432/incidentlens?sslmode=disable
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DETECT_INTERVAL: ${DETECT_INTERVAL:-15s}
+      RETENTION: ${RETENTION:-24h}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_ENABLED: ${AI_ENABLED:-}
+      AI_MODEL: ${AI_MODEL:-claude-opus-5-6}
+      AI_EFFORT: ${AI_EFFORT:-medium}
+    networks: [app, data] # app for outgoing calls to the Claude API
+    mem_limit: 512m
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  migrate:
+    image: migrate/migrate:v4.18.3
+    command:
+      - -path=/migrations
+      - -database=postgres://incidentlens:${POSTGRES_PASSWORD}@postgres:5432/incidentlens?sslmode=disable
+      - up
+    volumes: ["../migrations:/migrations:ro"]
+    networks: [data]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: incidentlens
+      POSTGRES_DB: incidentlens
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/setup.sh first}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    networks: [data]
+    mem_limit: 2g
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+    healthcheck: # over TCP, so it is not healthy until the first-start setup is over
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "incidentlens"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # The demo shop, with COMPOSE_PROFILES=demo (deploy/setup.sh --demo).
+  demo-db:
+    <<: *demo
+    read_only: false
+    cap_drop: []
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: demo, POSTGRES_PASSWORD: demo, POSTGRES_DB: demo }
+    volumes: ["../demo/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
+    networks: [demo-data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "demo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  inventory:
+    <<: *demo
+    image: incidentlens/demo-inventory:${VERSION:-latest}
+    build: { context: .., args: { CMD: ./demo/inventory } }
+    environment: { <<: *demo-env, HTTP_ADDR: ":8082" }
+    depends_on: { demo-db: { condition: service_healthy } }
+  payment:
+    <<: *demo
+    image: incidentlens/demo-payment:${VERSION:-latest}
+    build: { context: .., args: { CMD: ./demo/payment } }
+    environment: { <<: *demo-env, HTTP_ADDR: ":8081" }
+    depends_on: { demo-db: { condition: service_healthy } }
+  checkout:
+    <<: *demo
+    image: incidentlens/demo-checkout:${VERSION:-latest}
+    build: { context: .., args: { CMD: ./demo/checkout } }
+    environment: { <<: *demo-env, HTTP_ADDR: ":8083", INVENTORY_URL: "http://inventory:8082", PAYMENT_URL: "http://payment:8081" }
+    depends_on: [inventory, payment]
+  traffic:
+    <<: *demo
+    image: incidentlens/demo-traffic:${VERSION:-latest}
+    build: { context: .., args: { CMD: ./cmd/traffic-generator } }
+    environment: { CHECKOUT_URL: "http://checkout:8083", BASE_RPS: "${BASE_RPS:-5}", ADMIN_TOKEN: "${DEMO_ADMIN_TOKEN:-}", HTTP_ADDR: ":8084" }
+    depends_on: [checkout]
+
+networks:
+  app:
+  data: { internal: true }
+  demo-data: { internal: true }
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

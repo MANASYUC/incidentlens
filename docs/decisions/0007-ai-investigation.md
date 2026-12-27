@@ -53,8 +53,8 @@ when the model provider does not.
 - A valid citation proves a claim points at real data, not that the
   interpretation is right. The UI says so and shows the evidence-only report
   one click away.
-- Starting an investigation spends money, so it needs the admin token; reads
-  stay open like the rest of the read API until Phase 7 adds auth.
+- Starting an investigation spends money, so it needs the admin token
+  (ADR 0008), and `AI_DAILY_LIMIT` (50) caps how many start in 24 hours.
 - Tool calling (letting the model fetch more traces) is deferred until the
   single-request report has been evaluated against the baseline.
 

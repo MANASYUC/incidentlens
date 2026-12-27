@@ -1,4 +1,10 @@
-web
 .git
 .env
-docs
+deploy/.env
+deploy/backups
+**/node_modules
+**/.venv
+web/dist
+web/test-results
+web/playwright-report
+benchmarks/results

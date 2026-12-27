@@ -219,15 +219,77 @@ type TraceFilter struct {
 	Limit         int
 }
 
+// firstSlice is how far back Traces looks first; each further look is four
+// times longer.
+const firstSlice = 5 * time.Second
+
 // Traces lists traces newest first, using keyset pagination on
 // (start time, trace ID).
+//
+// A trace's start, duration and status come from all of its spans, so the
+// database cannot read "the newest 50 traces" off an index. Grouping every
+// trace in the range to show 50 of them took seconds on a busy system.
+// Instead this walks backwards through slices of time and stops as soon as
+// the page is full. A trace belongs to exactly one slice, the one its first
+// span is in, so the pages are the same as grouping everything. The service
+// and error filters match on spans inside the range.
 func (s *Store) Traces(ctx context.Context, f TraceFilter) ([]TraceSummary, error) {
+	out := []TraceSummary{}
+	hi := f.To
+	if f.Before != nil && f.Before.Time.Before(hi) {
+		hi = f.Before.Time.Add(time.Microsecond) // the cursor's own time still counts: ties
+		if !f.From.Before(hi) {
+			hi = f.From.Add(time.Microsecond) // paging through traces that began before the range
+		}
+	}
+	for slice := firstSlice; len(out) < f.Limit && f.From.Before(hi); slice *= 4 {
+		lo := hi.Add(-slice)
+		if lo.Before(f.From) {
+			lo = f.From
+		}
+		page, err := s.traceSlice(ctx, f, lo, hi, f.Limit-len(out))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page...)
+		hi = lo
+	}
+	return out, nil
+}
+
+// traceSlice returns up to limit traces whose first span is in [lo, hi). The
+// last slice (lo = f.From) also has traces that began before the range and
+// continue into it.
+func (s *Store) traceSlice(ctx context.Context, f TraceFilter, lo, hi time.Time, limit int) ([]TraceSummary, error) {
+	// A filter picks the candidates by its own index. A matching span can be
+	// later than the trace's first span, so filtered candidates come from
+	// everything after lo, not just this slice.
+	last := lo.Equal(f.From)
+	candidates, until := `true`, hi
+	if last {
+		until = f.To
+	}
+	switch {
+	case f.ErrorsOnly:
+		candidates, until = `c.status = 'error'`, f.To
+	case f.Service != "":
+		candidates, until = `c.service_id = (SELECT service_id FROM services WHERE name = $3)`, f.To
+	}
 	beforeTime, beforeID := f.Before.args()
 	rows, err := s.pool.Query(ctx, `
-		WITH t AS (
-		    SELECT trace_id FROM spans
-		    WHERE start_time >= $1 AND start_time < $2
-		    GROUP BY trace_id
+		WITH page AS (
+		    SELECT sp.trace_id, min(sp.start_time) AS started
+		    FROM (SELECT DISTINCT c.trace_id FROM spans c
+		          WHERE c.start_time >= $1 AND c.start_time < $2 AND `+candidates+`) t
+		    JOIN spans sp USING (trace_id) JOIN services sv USING (service_id)
+		    GROUP BY sp.trace_id
+		    HAVING min(sp.start_time) < $4 AND ($5 OR min(sp.start_time) >= $1)
+		       AND ($3 = '' OR bool_or(sv.name = $3 AND sp.start_time >= $11 AND sp.start_time < $12))
+		       AND (NOT $6 OR bool_or(sp.status = 'error' AND sp.start_time >= $11 AND sp.start_time < $12))
+		       AND EXTRACT(EPOCH FROM max(sp.end_time) - min(sp.start_time)) * 1000 >= $7
+		       AND ($8::timestamptz IS NULL OR (min(sp.start_time), sp.trace_id) < ($8, $9::text))
+		    ORDER BY started DESC, sp.trace_id DESC
+		    LIMIT $10
 		)
 		SELECT sp.trace_id,
 		       (array_agg(sv.name ORDER BY sp.parent_span_id NULLS FIRST, sp.start_time))[1],
@@ -239,14 +301,10 @@ func (s *Store) Traces(ctx context.Context, f TraceFilter) ([]TraceSummary, erro
 		       bool_or(sp.status = 'error'),
 		       bool_and(sp.parent_span_id IS NULL OR EXISTS (
 		           SELECT 1 FROM spans p WHERE p.trace_id = sp.trace_id AND p.span_id = sp.parent_span_id))
-		FROM t JOIN spans sp USING (trace_id) JOIN services sv USING (service_id)
+		FROM page JOIN spans sp USING (trace_id) JOIN services sv USING (service_id)
 		GROUP BY sp.trace_id
-		HAVING ($3 = '' OR $3 = ANY (array_agg(sv.name)))
-		   AND (NOT $4 OR bool_or(sp.status = 'error'))
-		   AND EXTRACT(EPOCH FROM max(sp.end_time) - min(sp.start_time)) * 1000 >= $5
-		   AND ($6::timestamptz IS NULL OR (min(sp.start_time), sp.trace_id) < ($6, $7::text))
-		ORDER BY min(sp.start_time) DESC, sp.trace_id DESC
-		LIMIT $8`, f.From, f.To, f.Service, f.ErrorsOnly, f.MinDurationMs, beforeTime, beforeID, f.Limit)
+		ORDER BY min(sp.start_time) DESC, sp.trace_id DESC`,
+		lo, until, f.Service, hi, last, f.ErrorsOnly, f.MinDurationMs, beforeTime, beforeID, limit, f.From, f.To)
 	if err != nil {
 		return nil, err
 	}
