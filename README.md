@@ -1,6 +1,6 @@
 # IncidentLens
 
-See what your services are doing, get told when one breaks, and get a report that shows its evidence.
+See what your services are doing, notice when one breaks, and get a report that shows its evidence.
 
 IncidentLens collects traces and logs from any app that speaks OpenTelemetry. It works out request rates, errors and
 latency, opens an incident when a service stays unhealthy, and explains where the fault most likely is, with a link to every
