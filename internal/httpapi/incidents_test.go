@@ -29,7 +29,7 @@ func TestIncidentAndDemoEndpoints(t *testing.T) {
 		Investigations: investigate.NewJobs(pool),
 		Scenarios: &scenarios.Controller{Pool: pool, Targets: scenarios.Targets{
 			Checkout: demo.URL, Payment: demo.URL, Inventory: demo.URL, Traffic: demo.URL, AdminToken: "demo-tok"}},
-		DemoAdminToken: "demo-tok",
+		Auth: NewAuth("", "demo-tok", "", false),
 	}).Routes()
 	do := func(method, path, token, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -50,7 +50,8 @@ func TestIncidentAndDemoEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rec := do("GET", "/v1/incidents/7/report", "", ""); rec.Code != 200 ||
-		!strings.Contains(rec.Body.String(), `"inconclusive":true`) || !strings.Contains(rec.Body.String(), `"problems":[]`) {
+		!strings.Contains(rec.Body.String(), `"inconclusive":true`) || !strings.Contains(rec.Body.String(), `"problems":[]`) ||
+		strings.Contains(rec.Body.String(), `ids":null`) {
 		t.Errorf("report for an incident without telemetry = %d %s", rec.Code, rec.Body)
 	}
 
@@ -88,7 +89,7 @@ func TestIncidentAndDemoEndpoints(t *testing.T) {
 	// With AI on, a request is queued once; repeating it returns the same job.
 	ai := NewServer(pool, logger, "test").WithDeps(Deps{
 		Incidents: incidents.NewStore(pool), Investigations: investigate.NewJobs(pool),
-		AIModel: "claude-opus-5-6", DemoAdminToken: "demo-tok",
+		AIModel: "claude-opus-5-6", AIDailyLimit: 1, Auth: NewAuth("", "demo-tok", "", false),
 	}).Routes()
 	post := func(path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", path, nil)
@@ -102,6 +103,13 @@ func TestIncidentAndDemoEndpoints(t *testing.T) {
 	}
 	if rec := post("/v1/incidents/7/investigations"); rec.Code != http.StatusOK {
 		t.Errorf("repeat request = %d, want 200 with the queued job", rec.Code)
+	}
+	// The daily cap counts finished runs too, and only blocks new ones.
+	if _, err := pool.Exec(t.Context(), `UPDATE investigations SET state = 'failed'`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := post("/v1/incidents/7/investigations"); rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "ai_daily_limit") {
+		t.Errorf("over the daily cap = %d %s", rec.Code, rec.Body)
 	}
 	if rec := post("/v1/incidents/4242/investigations"); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown incident = %d", rec.Code)

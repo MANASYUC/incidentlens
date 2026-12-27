@@ -2,6 +2,18 @@
 
 Base URL: `http://localhost:8080`. All responses are JSON. Every response carries `X-Request-ID`.
 
+## Access
+
+| Credential | Can | Sent as |
+| --- | --- | --- |
+| `INGEST_TOKEN` | Send telemetry, nothing else | `Authorization: Bearer` |
+| `DASHBOARD_TOKEN` | Read everything under `/v1` | `Authorization: Bearer`, or a session |
+| `ADMIN_TOKEN` | Read, start AI investigations, control the demo | `Authorization: Bearer`, or a session |
+
+Everything except `/healthz`, `/readyz` and `/v1/session` needs a credential by default.
+When `DASHBOARD_TOKEN` is unset (the local development stack) reads are open.
+`ADMIN_TOKEN` falls back to `DEMO_ADMIN_TOKEN`. Design: [ADR 0008](decisions/0008-access-control.md).
+
 ## Errors
 
 ```json
@@ -11,10 +23,12 @@ Base URL: `http://localhost:8080`. All responses are JSON. Every response carrie
 | Status | `code` | When |
 | --- | --- | --- |
 | 400 | `invalid_request`, `invalid_json` | Bad parameters or body |
-| 401 | `unauthorized` | Missing/invalid bearer token |
+| 401 | `unauthorized` | Missing or invalid credential |
+| 403 | `forbidden`, `cross_origin` | The credential may only read, or a browser request came from another site |
 | 404 | `not_found` | Unknown resource |
 | 413 | `too_large` | Batch over 4 MiB |
 | 422 | `invalid_batch` | Batch failed validation; `details` lists each problem |
+| 429 | `too_many_attempts`, `ai_daily_limit` | 10 failed sign-ins in a minute from one address, or `AI_DAILY_LIMIT` reached |
 | 503 | `overloaded`, `unavailable` | Retry after `Retry-After` seconds |
 
 ## Common query parameters
@@ -28,6 +42,9 @@ Base URL: `http://localhost:8080`. All responses are JSON. Every response carrie
 | --- | --- | --- |
 | GET | `/healthz` | Process liveness |
 | GET | `/readyz` | 503 if PostgreSQL is unreachable |
+| GET | `/v1/session` | `{auth_required, role, demo}` for this caller |
+| POST | `/v1/session` | `{"token": "…"}`. Sets an HttpOnly session cookie that lasts 12 hours |
+| DELETE | `/v1/session` | Signs out this browser |
 | POST | `:4318/v1/traces`, `:4318/v1/logs` | **OTLP/HTTP** (protobuf or JSON, gzip). Bearer token. See ADR 0004 |
 | POST | `/v1/telemetry/batches` | `Authorization: Bearer $INGEST_TOKEN`. Returns 202 `{batch_id, accepted_items, duplicate}` |
 | GET | `/v1/ingestion` | Queue depth, oldest pending age, failed jobs, recent throughput |
@@ -43,9 +60,9 @@ Base URL: `http://localhost:8080`. All responses are JSON. Every response carrie
 | GET | `/v1/incidents/{id}/investigations` | AI investigations of an incident, newest first, plus `enabled` and `model` |
 | POST | `/v1/incidents/{id}/investigations` | Queue an AI investigation (admin token). 202 with the new job, 200 with the one already queued or running, 503 `ai_disabled` when no key is configured |
 | GET | `/v1/investigations/{id}` | One investigation: state, report, citation `problems` (fail it), number `warnings` (don't), model, tokens, duration, and the `evidence` bundle the model was given |
-| GET | `/v1/demo/status` | Scenario catalog and recent runs. Only when `DEMO_ADMIN_TOKEN` is set |
-| POST | `/v1/demo/scenarios` | `{"scenario": "payment_db_slowdown", "duration_seconds": 180}` (max 600). Bearer `DEMO_ADMIN_TOKEN`. 201 with the run |
-| POST | `/v1/demo/reset` | Clears every fault and burst. Bearer `DEMO_ADMIN_TOKEN` |
+| GET | `/v1/demo/status` | Scenario catalog and recent runs. 404 on a server without the demo application |
+| POST | `/v1/demo/scenarios` | `{"scenario": "payment_db_slowdown", "duration_seconds": 180}` (max 600). Admin. 201 with the run |
+| POST | `/v1/demo/reset` | Clears every fault and burst. Admin |
 
 `/v1/services` rows also carry `health` (`healthy`, `degraded`, `no_data`, `unknown`), `health_reason` and `active_incident_id`.
 

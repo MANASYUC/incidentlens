@@ -210,3 +210,11 @@ func (q *Queue) PruneDone(ctx context.Context, age time.Duration) (int64, error)
 		`DELETE FROM telemetry_jobs WHERE state = 'done' AND completed_at < now() - $1::float8 * interval '1 second'`, age.Seconds())
 	return tag.RowsAffected(), err
 }
+
+// PruneFailed deletes failed jobs older than age. They are kept that long so
+// their payload and last_error can be inspected.
+func (q *Queue) PruneFailed(ctx context.Context, age time.Duration) (int64, error) {
+	tag, err := q.pool.Exec(ctx,
+		`DELETE FROM telemetry_jobs WHERE state = 'failed' AND created_at < now() - $1::float8 * interval '1 second'`, age.Seconds())
+	return tag.RowsAffected(), err
+}

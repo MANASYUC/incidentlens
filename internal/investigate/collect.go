@@ -38,6 +38,7 @@ func (c *Collector) Collect(ctx context.Context, incidentID int64) (*Evidence, e
 		From:     inc.FirstWindow.Add(-storage.WindowSize),
 		To:       inc.LastWindow.Add(2 * storage.WindowSize),
 		Rules:    RuleSummary{MaxErrorRate: c.rules.MaxErrorRate, MaxP95Ms: c.rules.MaxP95Ms},
+		Baseline: Baseline{IDs: []string{}},
 		Problem:  []string{}, Causes: []Cause{}, Logs: []LogGroup{}, Windows: []MetricWindow{},
 		Dependencies: []Dependency{}, Callers: []Dependency{}, Related: []RelatedIncident{}, Gaps: []string{},
 	}

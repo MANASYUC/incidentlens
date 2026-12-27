@@ -122,18 +122,17 @@ func (w *Worker) process(ctx context.Context, j *queue.Job) error {
 	})
 }
 
-// Maintain runs periodic housekeeping until ctx ends: fail jobs that exhausted
-// their attempts, delete old done jobs and expired telemetry.
+// doneJobAge is how long finished jobs are kept, which is also how long a
+// repeated batch ID is recognised.
+const doneJobAge = time.Hour
+
+// Maintain runs housekeeping every 30 seconds until ctx ends.
 func (w *Worker) Maintain(ctx context.Context, retention time.Duration) {
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
 	for {
-		if n, err := w.q.FailExhausted(ctx); err == nil && n > 0 {
-			w.logger.Warn("jobs moved to failed after final lease expired", "count", n)
-		}
-		_, _ = w.q.PruneDone(ctx, time.Hour)
-		if err := w.store.Prune(ctx, retention); err != nil && ctx.Err() == nil {
-			w.logger.Warn("prune failed", "err", err)
+		if err := w.MaintainOnce(ctx, retention); err != nil && ctx.Err() == nil {
+			w.logger.Warn("housekeeping failed", "err", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -141,4 +140,18 @@ func (w *Worker) Maintain(ctx context.Context, retention time.Duration) {
 		case <-t.C:
 		}
 	}
+}
+
+// MaintainOnce fails jobs that used up their attempts, deletes old jobs, and
+// deletes telemetry older than retention. Incidents and investigations are
+// kept: they are small, and they are the history people look back at. Every
+// step runs even when an earlier one fails.
+func (w *Worker) MaintainOnce(ctx context.Context, retention time.Duration) error {
+	n, exhausted := w.q.FailExhausted(ctx)
+	if n > 0 {
+		w.logger.Warn("jobs moved to failed after final lease expired", "count", n)
+	}
+	_, done := w.q.PruneDone(ctx, doneJobAge)
+	_, failed := w.q.PruneFailed(ctx, retention)
+	return errors.Join(exhausted, done, failed, w.store.Prune(ctx, retention))
 }

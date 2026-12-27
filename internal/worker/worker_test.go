@@ -213,3 +213,106 @@ func TestOverlappingWindowWritesDoNotLoseCounts(t *testing.T) {
 		t.Errorf("request_count = %d, want 20", n)
 	}
 }
+
+// Housekeeping deletes exactly what is past its age, and never an incident.
+func TestMaintainOnceKeepsOnlyWhatIsInRetention(t *testing.T) {
+	pool := testdb.New(t)
+	q, store := queue.New(pool), storage.New(pool)
+	w := New(Config{}, q, store, quiet)
+	now := time.Now().UTC()
+	for name, age := range map[string]time.Duration{"old": 25 * time.Hour, "fresh": 23 * time.Hour} {
+		b := fixture(name, 10, now.Add(-age))
+		for i := range b.Spans {
+			b.Spans[i].TraceID = fmt.Sprintf("%032x", int(age.Hours())*1000+i)
+		}
+		b.Logs = []telemetry.Log{{EventID: name, Timestamp: now.Add(-age), Service: "checkout", Level: "info", Message: name}}
+		enqueue(t, q, b)
+	}
+	drain(t, w)
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO incidents (fingerprint, service_id, status, title, opened_at, updated_at, resolved_at, first_window, last_window)
+		SELECT 'x', service_id, 'resolved', 'old incident', now() - interval '30 days', now() - interval '30 days',
+		       now() - interval '30 days', now() - interval '30 days', now() - interval '30 days' FROM services;
+		-- One finished job is past an hour old, the other is not.
+		UPDATE telemetry_jobs SET completed_at = now() - interval '2 hours' WHERE batch_id = 'old';
+		INSERT INTO telemetry_jobs (batch_id, item_count, state, created_at) VALUES
+		    ('failed-old', 1, 'failed', now() - interval '25 hours'),
+		    ('failed-fresh', 1, 'failed', now() - interval '1 hour');
+		-- Its worker died on the last attempt: fail it rather than retry for ever.
+		INSERT INTO telemetry_jobs (batch_id, item_count, state, attempts, lease_expires_at) VALUES
+		    ('exhausted', 1, 'running', 5, now() - interval '1 second'),
+		    ('still-leased', 1, 'running', 5, now() + interval '1 minute')`); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 { // running it again changes nothing
+		if err := w.MaintainOnce(t.Context(), 24*time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		for sql, want := range map[string]int{
+			`SELECT count(*) FROM spans`: 10,
+			`SELECT count(*) FROM spans WHERE start_time < now() - interval '24 hours'`: 0,
+			`SELECT count(*) FROM logs`: 1,
+			`SELECT count(*) FROM metric_windows WHERE window_start < now() - interval '24 hours'`:      0,
+			`SELECT sum(request_count) FROM metric_windows`:                                             10,
+			`SELECT count(*) FROM incidents`:                                                            1,
+			`SELECT count(*) FROM telemetry_jobs WHERE batch_id IN ('old', 'failed-old')`:               0,
+			`SELECT count(*) FROM telemetry_jobs WHERE batch_id IN ('fresh', 'failed-fresh')`:           2,
+			`SELECT count(*) FROM telemetry_jobs WHERE batch_id = 'exhausted' AND state = 'failed'`:     1,
+			`SELECT count(*) FROM telemetry_jobs WHERE batch_id = 'still-leased' AND state = 'running'`: 1,
+		} {
+			if n := count(t, pool, sql); n != want {
+				t.Errorf("%s = %d, want %d", sql, n, want)
+			}
+		}
+	}
+}
+
+// Workers are stopped mid-job over and over, as in a rolling restart. Every
+// accepted batch must still end up stored exactly once.
+func TestRepeatedRestartsLoseNothing(t *testing.T) {
+	pool := testdb.New(t)
+	q, store := queue.New(pool), storage.New(pool)
+	q.Backoff = func(int) time.Duration { return 0 }
+	base := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	const batches, perBatch = 30, 10
+	for i := range batches {
+		b := fixture(fmt.Sprintf("b%d", i), perBatch, base)
+		for j := range b.Spans {
+			b.Spans[j].TraceID = fmt.Sprintf("%016x%016x", i+1, j+1)
+		}
+		enqueue(t, q, b)
+	}
+	// Interruptions are not the job's fault, but each uses an attempt.
+	if _, err := pool.Exec(t.Context(), `UPDATE telemetry_jobs SET max_attempts = 1000`); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Concurrency: 4, Lease: 200 * time.Millisecond, PollInterval: 5 * time.Millisecond,
+		BeforeComplete: func(ctx context.Context, _ *queue.Job) error {
+			select { // hold each job open long enough to be interrupted
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(15 * time.Millisecond):
+				return nil
+			}
+		}}
+	restarts := 0
+	for ; count(t, pool, `SELECT count(*) FROM telemetry_jobs WHERE state = 'done'`) < batches; restarts++ {
+		if restarts > 200 {
+			t.Fatal("the queue did not drain across restarts")
+		}
+		ctx, stop := context.WithTimeout(t.Context(), 40*time.Millisecond)
+		New(cfg, q, store, quiet).Run(ctx)
+		stop()
+	}
+	if n := count(t, pool, `SELECT count(*) FROM spans`); n != batches*perBatch {
+		t.Errorf("spans = %d, want %d", n, batches*perBatch)
+	}
+	if n := count(t, pool, `SELECT request_count FROM metric_windows`); n != batches*perBatch {
+		t.Errorf("request_count = %d, want %d", n, batches*perBatch)
+	}
+	if n := count(t, pool, `SELECT sum(attempts)::int FROM telemetry_jobs`); n <= batches {
+		t.Errorf("attempts = %d: nothing was interrupted, so this proved nothing", n)
+	}
+	t.Logf("drained across %d restarts", restarts)
+}

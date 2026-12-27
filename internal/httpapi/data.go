@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -238,6 +239,12 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) internalError(w http.ResponseWriter, err error) {
+	if errors.Is(err, context.Canceled) {
+		// The caller went away (the dashboard cancels a poll it no longer
+		// needs), so nobody reads this and nothing is wrong.
+		WriteError(w, 499, "canceled", "request canceled")
+		return
+	}
 	s.logger.Error("request failed", "err", err, "request_id", w.Header().Get("X-Request-ID"))
 	WriteError(w, http.StatusInternalServerError, "internal", "internal error")
 }

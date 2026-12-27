@@ -50,7 +50,7 @@ func TestInvestigationJobs(t *testing.T) {
 	}
 	request := func() (*Investigation, bool) {
 		t.Helper()
-		inv, created, err := jobs.Request(ctx, incID, "fake-model")
+		inv, created, err := jobs.Request(ctx, incID, "fake-model", 0)
 		if err != nil {
 			t.Fatal(err)
 		}

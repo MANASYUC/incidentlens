@@ -12,6 +12,9 @@ export class ApiError extends Error {
   }
 }
 
+// Fired on any 401, so the app can ask the user to sign in again.
+export const UNAUTHORIZED = 'incidentlens:unauthorized'
+
 type Params = Record<string, string | number | boolean | undefined | null>
 
 function query(params?: Params): string {
@@ -31,17 +34,11 @@ export async function apiGet<T>(path: string, params?: Params, signal?: AbortSig
   return parse<T>(res)
 }
 
-export async function apiSend<T>(
-  method: 'POST' | 'DELETE',
-  path: string,
-  body?: unknown,
-  token?: string,
-): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (token) headers.Authorization = `Bearer ${token}`
+// Credentials travel in an HttpOnly session cookie, never in page code.
+export async function apiSend<T>(method: 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
-    headers,
+    headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   return parse<T>(res)
@@ -56,6 +53,7 @@ async function parse<T>(res: Response): Promise<T> {
     throw new ApiError(res.status, 'bad_response', unreachable(res.status) ?? `API returned non-JSON (HTTP ${res.status})`)
   }
   if (!res.ok) {
+    if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED))
     const e = (data as ApiErrorBody | null)?.error
     throw new ApiError(res.status, e?.code ?? 'error', e?.message ?? unreachable(res.status) ?? `HTTP ${res.status}`, (data as ApiErrorBody | null)?.request_id)
   }

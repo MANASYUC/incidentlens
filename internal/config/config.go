@@ -5,6 +5,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -34,9 +35,22 @@ type Config struct {
 	Environment string
 	// DetectInterval is how often the incident detector evaluates services.
 	DetectInterval time.Duration
-	// DemoAdminToken guards the demo scenario endpoints. Empty disables them.
+	// Production makes ValidateAPI refuse to start with unsafe settings.
+	Production bool
+	// DashboardToken protects every read. Empty leaves reads open.
+	DashboardToken string
+	// AdminToken guards actions: demo scenarios and AI investigations. It
+	// falls back to DemoAdminToken, so local setups need only one.
+	AdminToken string
+	// SessionSecret signs dashboard sessions. Empty means a random key, so
+	// sessions end when the API restarts.
+	SessionSecret string
+	// TrustProxy says a reverse proxy sets the X-Forwarded-* headers.
+	TrustProxy bool
+	// DemoAdminToken is what the demo services' own fault controls expect.
 	DemoAdminToken string
-	// Demo service base URLs the scenario controller may call.
+	// Demo service base URLs the scenario controller may call. Without
+	// DemoCheckoutURL the demo controls are off.
 	DemoCheckoutURL, DemoPaymentURL, DemoInventoryURL, DemoTrafficURL string
 	// AIEnabled turns on AI investigations. It defaults to on when
 	// ANTHROPIC_API_KEY is set; AI_ENABLED=true also allows an `ant auth
@@ -44,6 +58,8 @@ type Config struct {
 	AIEnabled bool
 	// AIModel and AIEffort configure the investigator.
 	AIModel, AIEffort string
+	// AIDailyLimit caps AI investigations started per 24 hours (0 = no cap).
+	AIDailyLimit int
 }
 
 // Load reads configuration from the environment, applying defaults.
@@ -59,6 +75,11 @@ func Load() (Config, error) {
 		MaxPendingJobs:    10000,
 		Environment:       getenv("ENVIRONMENT", "local"),
 		DetectInterval:    15 * time.Second,
+		Production:        os.Getenv("PRODUCTION") == "true",
+		DashboardToken:    os.Getenv("DASHBOARD_TOKEN"),
+		AdminToken:        getenv("ADMIN_TOKEN", os.Getenv("DEMO_ADMIN_TOKEN")),
+		SessionSecret:     os.Getenv("SESSION_SECRET"),
+		TrustProxy:        os.Getenv("TRUST_PROXY") == "true",
 		DemoAdminToken:    os.Getenv("DEMO_ADMIN_TOKEN"),
 		DemoCheckoutURL:   os.Getenv("DEMO_CHECKOUT_URL"),
 		DemoPaymentURL:    os.Getenv("DEMO_PAYMENT_URL"),
@@ -67,6 +88,7 @@ func Load() (Config, error) {
 		AIEnabled:         os.Getenv("ANTHROPIC_API_KEY") != "",
 		AIModel:           getenv("AI_MODEL", "claude-opus-5-6"),
 		AIEffort:          getenv("AI_EFFORT", "medium"),
+		AIDailyLimit:      50,
 	}
 	var err error
 	if cfg.ShutdownTimeout, err = duration("SHUTDOWN_TIMEOUT", cfg.ShutdownTimeout); err != nil {
@@ -84,6 +106,9 @@ func Load() (Config, error) {
 	if cfg.MaxPendingJobs, err = integer("MAX_PENDING_JOBS", cfg.MaxPendingJobs, 1, 1_000_000); err != nil {
 		return Config{}, err
 	}
+	if cfg.AIDailyLimit, err = integer("AI_DAILY_LIMIT", cfg.AIDailyLimit, 0, 100_000); err != nil {
+		return Config{}, err
+	}
 	switch os.Getenv("AI_ENABLED") {
 	case "true", "1":
 		cfg.AIEnabled = true
@@ -96,6 +121,44 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("AI_EFFORT must be low, medium, high, xhigh or max, got %q", cfg.AIEffort)
 	}
 	return cfg, nil
+}
+
+const minSecretLen = 24
+
+// ValidateAPI reports every setting that would make a production API
+// unsafe: missing, short, well-known or shared secrets. Outside production
+// it allows anything, so local setups need no configuration.
+func (c Config) ValidateAPI() error {
+	if !c.Production {
+		return nil
+	}
+	var errs []error
+	seen := map[string]string{}
+	for _, s := range []struct{ name, value string }{
+		{"DASHBOARD_TOKEN", c.DashboardToken},
+		{"ADMIN_TOKEN", c.AdminToken},
+		{"INGEST_TOKEN", c.IngestToken},
+		{"SESSION_SECRET", c.SessionSecret},
+	} {
+		switch {
+		case s.value == "":
+			errs = append(errs, fmt.Errorf("%s is required", s.name))
+		case len(s.value) < minSecretLen: // also catches the dev-* defaults
+			errs = append(errs, fmt.Errorf("%s must be at least %d characters", s.name, minSecretLen))
+		case seen[s.value] != "":
+			errs = append(errs, fmt.Errorf("%s must differ from %s", s.name, seen[s.value]))
+		}
+		if s.value != "" {
+			seen[s.value] = s.name
+		}
+	}
+	if c.DatabaseURL == "" {
+		errs = append(errs, errors.New("DATABASE_URL is required"))
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("unsafe production settings: %w", errors.Join(errs...))
+	}
+	return nil
 }
 
 func getenv(key, fallback string) string {

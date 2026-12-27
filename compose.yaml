@@ -5,6 +5,10 @@
 #   checkout localhost:8083         (demo app entry point)
 #   traffic  localhost:8084/status  (synthetic load generator)
 #
+# Every port is published on 127.0.0.1 only: this stack uses well-known
+# development passwords and leaves reads open, so other machines must not
+# reach it. For a shared or hosted setup use deploy/ instead.
+#
 # The demo application has its own database (demo-db), so breaking it on
 # purpose never takes IncidentLens down with it.
 
@@ -23,7 +27,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-incidentlens}
       POSTGRES_DB: ${POSTGRES_DB:-incidentlens}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -50,7 +54,7 @@ services:
       HTTP_ADDR: ":8080"
       DATABASE_URL: postgres://${POSTGRES_USER:-incidentlens}:${POSTGRES_PASSWORD:-incidentlens}@postgres:5432/${POSTGRES_DB:-incidentlens}?sslmode=disable
       INGEST_TOKEN: ${INGEST_TOKEN:-dev-ingest-token}
-      # Demo scenario controller. Remove DEMO_ADMIN_TOKEN to turn it off.
+      # Demo scenario controller. Without DEMO_CHECKOUT_URL it is off.
       DEMO_ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-dev-admin-token}
       DEMO_CHECKOUT_URL: http://checkout:8083
       DEMO_PAYMENT_URL: http://payment:8081
@@ -60,9 +64,12 @@ services:
       # The API only learns that it is on; the key itself goes to the worker alone.
       AI_ENABLED: ${AI_ENABLED:-${ANTHROPIC_API_KEY:+true}}
       AI_MODEL: ${AI_MODEL:-claude-opus-5-6}
+      AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-50}
+      # Set this to try the dashboard with sign-in switched on.
+      DASHBOARD_TOKEN: ${DASHBOARD_TOKEN:-}
     ports:
-      - "8080:8080"
-      - "4318:4318" # OTLP/HTTP
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:4318:4318" # OTLP/HTTP
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -114,7 +121,7 @@ services:
       INVENTORY_URL: http://inventory:8082
       PAYMENT_URL: http://payment:8081
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
     depends_on: [inventory, payment]
 
   traffic:
@@ -125,7 +132,7 @@ services:
       ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-dev-admin-token}
       HTTP_ADDR: ":8084"
     ports:
-      - "8084:8084"
+      - "127.0.0.1:8084:8084"
     depends_on: [checkout]
 
   web:
@@ -138,7 +145,7 @@ services:
       # requests so the dashboard's buttons work without typing it.
       DEMO_ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-dev-admin-token}
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     volumes:
       - ./web:/app
       - web_node_modules:/app/node_modules

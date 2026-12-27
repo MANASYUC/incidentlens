@@ -39,6 +39,9 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if err := cfg.ValidateAPI(); err != nil {
+		return err
+	}
 
 	// ctx is cancelled on Ctrl-C or `docker stop` (SIGTERM).
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -47,7 +50,13 @@ func run(logger *slog.Logger) error {
 	api := httpapi.NewServer(nil, logger, version)
 	var otlpSrv *http.Server
 	if cfg.DatabaseURL != "" {
-		pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+		poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		// A runaway query gives its connection back instead of holding it.
+		poolCfg.ConnConfig.RuntimeParams["statement_timeout"] = "15000"
+		pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 		if err != nil {
 			return err
 		}
@@ -62,13 +71,13 @@ func run(logger *slog.Logger) error {
 			Evidence:       investigate.NewCollector(pool, incidents.DefaultRules()),
 			Investigations: investigate.NewJobs(pool),
 			AIModel:        aiModel(cfg),
-			Scenarios: &scenarios.Controller{Pool: pool, Targets: scenarios.Targets{
-				Checkout: cfg.DemoCheckoutURL, Payment: cfg.DemoPaymentURL,
-				Inventory: cfg.DemoInventoryURL, Traffic: cfg.DemoTrafficURL,
-				AdminToken: cfg.DemoAdminToken,
-			}},
-			DemoAdminToken: cfg.DemoAdminToken,
+			AIDailyLimit:   cfg.AIDailyLimit,
+			Scenarios:      demoController(cfg, pool),
+			Auth:           httpapi.NewAuth(cfg.DashboardToken, cfg.AdminToken, cfg.SessionSecret, cfg.TrustProxy),
 		})
+		if cfg.DashboardToken == "" {
+			logger.Warn("DASHBOARD_TOKEN not set; anyone who can reach the API can read telemetry")
+		}
 		// OTLP/HTTP receiver on its own port (4318 by convention), so any
 		// OpenTelemetry SDK or Collector can export here unchanged.
 		otlpMux := http.NewServeMux()
@@ -77,6 +86,9 @@ func run(logger *slog.Logger) error {
 			Addr:              cfg.OTLPAddr,
 			Handler:           httpapi.RequireBearer(cfg.IngestToken, otlpMux),
 			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			WriteTimeout:      30 * time.Second,
+			IdleTimeout:       2 * time.Minute,
 		}
 		if cfg.IngestToken == "" {
 			logger.Warn("INGEST_TOKEN not set; telemetry ingestion accepts unauthenticated requests")
@@ -89,6 +101,9 @@ func run(logger *slog.Logger) error {
 		Addr:              cfg.HTTPAddr,
 		Handler:           api.Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      45 * time.Second, // starting a scenario calls four services
+		IdleTimeout:       2 * time.Minute,
 	}
 
 	errCh := make(chan error, 2)
@@ -126,4 +141,17 @@ func aiModel(cfg config.Config) string {
 		return ""
 	}
 	return cfg.AIModel
+}
+
+// demoController is nil, which turns the demo controls off, unless the demo
+// services are configured.
+func demoController(cfg config.Config, pool *pgxpool.Pool) *scenarios.Controller {
+	if cfg.DemoCheckoutURL == "" || cfg.DemoAdminToken == "" {
+		return nil
+	}
+	return &scenarios.Controller{Pool: pool, Targets: scenarios.Targets{
+		Checkout: cfg.DemoCheckoutURL, Payment: cfg.DemoPaymentURL,
+		Inventory: cfg.DemoInventoryURL, Traffic: cfg.DemoTrafficURL,
+		AdminToken: cfg.DemoAdminToken,
+	}}
 }
