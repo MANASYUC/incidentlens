@@ -30,16 +30,14 @@ func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
 // WriteResult reports what a batch write changed.
 type WriteResult struct {
-	SpansInserted   int64
-	LogsInserted    int64
-	WindowsComputed int64
+	SpansInserted int64
+	LogsInserted  int64
 }
 
 // WriteBatch persists a batch inside tx. Inserts use ON CONFLICT DO NOTHING
 // on the natural keys (trace_id+span_id, event_id), so writing the same
-// batch twice stores each item once. Afterwards, every metric window that
-// received a server span is recomputed from the raw spans, which keeps the
-// derived numbers correct no matter how often a batch is retried.
+// batch twice stores each item once. Every metric window that received a
+// server span is marked stale in the same transaction, for RecomputeMetrics.
 func WriteBatch(ctx context.Context, tx pgx.Tx, b *telemetry.Batch) (WriteResult, error) {
 	var res WriteResult
 	ids, err := upsertServices(ctx, tx, b)
@@ -107,11 +105,9 @@ func WriteBatch(ctx context.Context, tx pgx.Tx, b *telemetry.Batch) (WriteResult
 		res.LogsInserted = tag.RowsAffected()
 	}
 
-	n, err := recomputeWindows(ctx, tx, b, ids)
-	if err != nil {
+	if err := markWindows(ctx, tx, b, ids); err != nil {
 		return res, fmt.Errorf("metric windows: %w", err)
 	}
-	res.WindowsComputed = n
 	return res, nil
 }
 
@@ -158,72 +154,94 @@ func upsertServices(ctx context.Context, tx pgx.Tx, b *telemetry.Batch) (map[str
 	return ids, rows.Err()
 }
 
-// recomputeWindows rebuilds each (service, 30s window) touched by a server
-// span in this batch, from all raw spans in that window.
-func recomputeWindows(ctx context.Context, tx pgx.Tx, b *telemetry.Batch, ids map[string]int32) (int64, error) {
+// markWindows records each (service, 30s window) that got a server span.
+func markWindows(ctx context.Context, tx pgx.Tx, b *telemetry.Batch, ids map[string]int32) error {
 	type key struct {
 		svc   int32
 		start time.Time
 	}
 	touched := map[key]bool{}
+	var svcs []int32
+	var starts []time.Time
 	for _, s := range b.Spans {
-		if s.Kind == telemetry.KindServer {
-			touched[key{ids[s.Service], s.StartTime.UTC().Truncate(WindowSize)}] = true
+		k := key{ids[s.Service], s.StartTime.UTC().Truncate(WindowSize)}
+		if s.Kind == telemetry.KindServer && !touched[k] {
+			touched[k] = true
+			svcs, starts = append(svcs, k.svc), append(starts, k.start)
 		}
 	}
-	if len(touched) == 0 {
-		return 0, nil
+	if len(svcs) == 0 {
+		return nil
 	}
-	keys := make([]key, 0, len(touched))
-	for k := range touched {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		if keys[i].svc != keys[j].svc {
-			return keys[i].svc < keys[j].svc
+	_, err := tx.Exec(ctx, `INSERT INTO stale_windows (service_id, window_start) SELECT * FROM unnest($1::int[], $2::timestamptz[])`, svcs, starts)
+	return err
+}
+
+// recomputeLock is the advisory lock that lets one process recompute at a time.
+const recomputeLock = 7231001
+
+// RecomputeMetrics rebuilds every stale metric window from all of its raw
+// spans, and returns how many it rebuilt. Rebuilding, rather than adding to
+// a counter, keeps the numbers right however often a batch is retried.
+//
+// Doing it here instead of once per batch is what lets ingestion keep up: a
+// busy window gets hundreds of batches, and each rebuild reads the whole
+// window. See benchmarks/README.md.
+func (s *Store) RecomputeMetrics(ctx context.Context) (int64, error) {
+	var n int64
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Two overlapping recomputes could finish in the wrong order and leave
+		// the older numbers, so a second process skips its turn.
+		var mine bool
+		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1)`, recomputeLock).Scan(&mine); err != nil || !mine {
+			return err
 		}
-		return keys[i].start.Before(keys[j].start)
+		// Take the marks first and read the spans in a second statement. Any
+		// mark taken here was committed together with its spans, so the second
+		// statement sees them. If this fails, the marks roll back too.
+		rows, err := tx.Query(ctx, `
+			WITH taken AS (DELETE FROM stale_windows RETURNING service_id, window_start)
+			SELECT DISTINCT service_id, window_start FROM taken`)
+		if err != nil {
+			return err
+		}
+		var svcs []int32
+		var starts []time.Time
+		for rows.Next() {
+			var svc int32
+			var start time.Time
+			if err := rows.Scan(&svc, &start); err != nil {
+				return err
+			}
+			svcs, starts = append(svcs, svc), append(starts, start)
+		}
+		if err := rows.Err(); err != nil || len(svcs) == 0 {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			INSERT INTO metric_windows (service_id, window_start, request_count, error_count, p50_ms, p95_ms, updated_at)
+			SELECT w.service_id, w.window_start,
+			       count(s.*),
+			       count(s.*) FILTER (WHERE s.status = 'error'),
+			       percentile_cont(0.5)  WITHIN GROUP (ORDER BY s.duration_ms),
+			       percentile_cont(0.95) WITHIN GROUP (ORDER BY s.duration_ms),
+			       now()
+			FROM unnest($1::int[], $2::timestamptz[]) AS w(service_id, window_start)
+			JOIN spans s ON s.service_id = w.service_id
+			            AND s.kind = 'server'
+			            AND s.start_time >= w.window_start
+			            AND s.start_time <  w.window_start + interval '30 seconds'
+			GROUP BY w.service_id, w.window_start
+			ON CONFLICT (service_id, window_start) DO UPDATE SET
+			    request_count = EXCLUDED.request_count,
+			    error_count   = EXCLUDED.error_count,
+			    p50_ms        = EXCLUDED.p50_ms,
+			    p95_ms        = EXCLUDED.p95_ms,
+			    updated_at    = now()`, svcs, starts)
+		n = tag.RowsAffected()
+		return err
 	})
-	svcs := make([]int32, len(keys))
-	starts := make([]time.Time, len(keys))
-	locks := make([]int64, len(keys))
-	for i, k := range keys {
-		svcs[i], starts[i] = k.svc, k.start
-		locks[i] = int64(k.svc)<<32 | k.start.Unix()/int64(WindowSize/time.Second)
-	}
-
-	// Two workers writing spans for the same window at once could each
-	// compute counts without the other's uncommitted spans, and the last
-	// writer would win with a number that is too low. A transaction-scoped
-	// advisory lock per window serializes the recompute. It is taken in its
-	// own statement so the recompute statement below starts after the lock
-	// is held and sees the previous holder's committed spans. Keys are sorted
-	// so two transactions never wait on each other in a cycle.
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(k) FROM unnest($1::bigint[]) AS k`, locks); err != nil {
-		return 0, err
-	}
-
-	tag, err := tx.Exec(ctx, `
-		INSERT INTO metric_windows (service_id, window_start, request_count, error_count, p50_ms, p95_ms, updated_at)
-		SELECT w.service_id, w.window_start,
-		       count(s.*),
-		       count(s.*) FILTER (WHERE s.status = 'error'),
-		       percentile_cont(0.5)  WITHIN GROUP (ORDER BY s.duration_ms),
-		       percentile_cont(0.95) WITHIN GROUP (ORDER BY s.duration_ms),
-		       now()
-		FROM unnest($1::int[], $2::timestamptz[]) AS w(service_id, window_start)
-		JOIN spans s ON s.service_id = w.service_id
-		            AND s.kind = 'server'
-		            AND s.start_time >= w.window_start
-		            AND s.start_time <  w.window_start + interval '30 seconds'
-		GROUP BY w.service_id, w.window_start
-		ON CONFLICT (service_id, window_start) DO UPDATE SET
-		    request_count = EXCLUDED.request_count,
-		    error_count   = EXCLUDED.error_count,
-		    p50_ms        = EXCLUDED.p50_ms,
-		    p95_ms        = EXCLUDED.p95_ms,
-		    updated_at    = now()`, svcs, starts)
-	return tag.RowsAffected(), err
+	return n, err
 }
 
 func nullable(s string) *string {

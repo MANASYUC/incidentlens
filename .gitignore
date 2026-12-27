@@ -8,3 +8,5 @@ web/dist/
 web/playwright-report/
 web/test-results/
 .venv/
+deploy/.env
+deploy/backups/

@@ -1,7 +1,45 @@
 # Architecture
 
-This document describes what actually runs today and where it is heading.
-Keep it aligned with the code; the target design lives in [project-scope.md](project-scope.md) section 4.
+What runs, and why it is shaped this way. The reasons in full are in the [decision records](decisions/).
+
+## The whole system
+
+```mermaid
+flowchart LR
+    APPS[Your apps, or the demo shop] -->|OTLP over HTTP| API
+    B[Browser] --> P[Caddy: dashboard + proxy]
+    P -->|/api| API
+    P -->|/otlp| API
+    subgraph IncidentLens
+      API[api] -->|1. store the batch, then answer 200| Q[(telemetry_jobs)]
+      Q -->|2. claim with a lease| W[worker pool]
+      W -->|3. spans, logs, stale marks, done: one transaction| D[(spans, logs)]
+      D -->|4. once a second| M[(metric_windows)]
+      M -->|5. judge finished windows| I[(incidents)]
+      I -->|6. on request| R[evidence report / Claude]
+    end
+    API -->|reads| D & M & I
+```
+
+Follow one failed checkout through it:
+
+1. The shop's OpenTelemetry SDK exports the request's spans and logs. The API validates them, stores the batch as one
+   queue row, and only then answers. From here a crash cannot lose it.
+2. A worker claims the row for 30 seconds. If the worker dies, the claim runs out and another takes over.
+3. Spans, logs, the marks for metrics and "done" are committed together, so a batch is stored completely or not at all.
+4. A loop recomputes the 30-second windows that changed: requests, errors, p50 and p95 per service.
+5. 15 seconds after a window ends the detector judges it. Two unhealthy windows in a row open an incident, three healthy ones resolve it.
+6. The incident page collects the evidence (windows, failing traces, log messages, related incidents) and says where the fault
+   most likely is, with a link to each record. Optionally Claude writes a report from the same evidence, and every citation is checked.
+
+| Process | Does | If it stops |
+| --- | --- | --- |
+| `api` | Accepts telemetry, answers queries, checks access | Apps retry; the dashboard says the API is unreachable |
+| `worker` | Stores batches, computes metrics, detects incidents, runs investigations, deletes old data | Batches wait in the queue; nothing is lost |
+| `postgres` | All state, including the queue | Everything waits. Accepted data is on disk |
+| `web` (Caddy) | Dashboard, HTTPS, the only open port | No access from outside |
+
+The sections below go through the parts in the order they were built.
 
 ## Foundations (Phase 1)
 
@@ -43,7 +81,7 @@ flowchart LR
     C -->|POST /authorize, 1500ms| P[payment]
     I --> DB[(demo-db)]
     P --> DB
-    C & I & P -.->|v1 JSON batches| A[IncidentLens API]
+    C & I & P -.->|OTLP| A[IncidentLens API]
 ```
 
 - **Deadlines:** checkout has a 2.5s total budget, 800ms for inventory and 1500ms for payment.
@@ -63,13 +101,14 @@ flowchart LR
     S[demo services] -->|POST batch| A[API]
     A -->|INSERT job, then 202| J[(telemetry_jobs)]
     W[worker pool] -->|claim: SKIP LOCKED + lease| J
-    W -->|one tx: spans, logs, windows, done| D[(spans / logs / metric_windows)]
+    W -->|one tx: spans, logs, stale marks, done| D[(spans / logs / metric_windows)]
     A -->|queries| D
 ```
 
 - Queue design and guarantees: [ADR 0003](decisions/0003-postgres-queue.md).
-- The worker runs `WORKER_CONCURRENCY` goroutines and a maintenance loop that fails exhausted
-  jobs, prunes done jobs after 1 hour and raw telemetry after `RETENTION` (24h).
+- The worker runs `WORKER_CONCURRENCY` goroutines, a loop that recomputes changed metric windows
+  ([ADR 0010](decisions/0010-metrics-loop.md)), and housekeeping that fails exhausted jobs, deletes done jobs
+  after 1 hour and raw telemetry after `RETENTION` (24h).
 - Endpoints: [api.md](api.md).
 
 ## Incident detection (Phase 5)
@@ -87,3 +126,15 @@ flowchart LR
 
 - Rules, deduplication and lifecycle: [ADR 0005](decisions/0005-incident-detection.md).
 - The detector runs every `DETECT_INTERVAL` (15 s) next to the ingestion workers.
+
+## Investigation (Phase 6)
+
+`internal/investigate` builds one evidence bundle per incident. Fixed rules turn it into the *evidence only* report
+([ADR 0006](decisions/0006-evidence-reports.md)). The *AI* report sends the same bundle to Claude as a durable job, then
+rejects any answer that cites a record the bundle does not contain ([ADR 0007](decisions/0007-ai-investigation.md)).
+
+## Access and release (Phase 7)
+
+- Separate credentials for sending, reading and acting, denied by default: [ADR 0008](decisions/0008-access-control.md).
+- The packaged release: [ADR 0009](decisions/0009-deployment.md) and the [runbook](runbook.md).
+- Measured limits: [benchmarks](../benchmarks/README.md).

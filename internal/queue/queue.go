@@ -129,7 +129,7 @@ type Execer interface {
 // if this worker no longer owns the job; the caller must then roll back.
 func (q *Queue) Complete(ctx context.Context, tx Execer, j *Job) error {
 	tag, err := tx.Exec(ctx, `
-		UPDATE telemetry_jobs SET state = 'done', completed_at = now(),
+		UPDATE telemetry_jobs SET state = 'done', completed_at = clock_timestamp(),
 		    payload = NULL, lease_token = NULL, lease_expires_at = NULL, last_error = NULL
 		WHERE job_id = $1 AND lease_token = $2 AND state = 'running'`, j.ID, j.LeaseToken)
 	if err != nil {

@@ -19,10 +19,9 @@ Ingestion must answer quickly and must not lose accepted telemetry. Processing
   requires the caller's `lease_token`, so a worker that stalled past its lease cannot finish a job
   someone else reclaimed (`ErrLeaseLost` → rollback).
 - Raw writes are idempotent (`ON CONFLICT DO NOTHING` on `trace_id+span_id` and `event_id`).
-- Metric windows are **recomputed from raw spans** for every window a batch touches. A
-  per-window `pg_advisory_xact_lock` serializes concurrent recomputes; without it two workers can
-  each miss the other's uncommitted spans and the last write wins with a low count
-  (`TestOverlappingWindowWritesDoNotLoseCounts` fails without the lock).
+- Metric windows are **recomputed from raw spans**, so a retried batch cannot inflate them. This first
+  happened inside every batch's transaction; since Phase 7 a separate loop does it about once a
+  second. See [ADR 0010](0010-metrics-loop.md).
 - Failures retry with exponential backoff (1s … 60s) up to `max_attempts` (5), then `failed`.
   A job that kills its worker never reports a failure, so reclaiming an expired lease also counts
   as an attempt and stops at the same limit.

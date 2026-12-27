@@ -22,6 +22,9 @@ type Config struct {
 	Concurrency  int           // goroutines claiming jobs
 	Lease        time.Duration // how long a claim is valid
 	PollInterval time.Duration // sleep when the queue is empty
+	// MetricsInterval is the pause between metric recomputes, and so about
+	// how far charts and incident detection run behind stored spans.
+	MetricsInterval time.Duration
 	// BeforeComplete, if set, runs after the writes and before the job is
 	// marked done. Tests use it to simulate a crash at the worst moment.
 	BeforeComplete func(ctx context.Context, j *queue.Job) error
@@ -46,13 +49,17 @@ func New(cfg Config, q *queue.Queue, store *storage.Store, logger *slog.Logger) 
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = 500 * time.Millisecond
 	}
+	if cfg.MetricsInterval <= 0 {
+		cfg.MetricsInterval = time.Second
+	}
 	return &Worker{cfg: cfg, q: q, store: store, logger: logger}
 }
 
-// Run processes jobs until ctx is cancelled. A job in flight when ctx ends
+// Run processes jobs and keeps the metric windows current until ctx is cancelled. A job in flight when ctx ends
 // is abandoned; its lease expires and another worker picks it up.
 func (w *Worker) Run(ctx context.Context) {
 	var wg sync.WaitGroup
+	wg.Go(func() { w.metricsLoop(ctx) })
 	for i := range w.cfg.Concurrency {
 		wg.Add(1)
 		go func() {
@@ -61,6 +68,20 @@ func (w *Worker) Run(ctx context.Context) {
 		}()
 	}
 	wg.Wait()
+}
+
+// metricsLoop pauses after each recompute rather than running on a fixed
+// schedule, so a slow one lowers the rate instead of piling up.
+func (w *Worker) metricsLoop(ctx context.Context) {
+	for ctx.Err() == nil {
+		if _, err := w.store.RecomputeMetrics(ctx); err != nil && ctx.Err() == nil {
+			w.logger.Warn("metric recompute failed", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(w.cfg.MetricsInterval):
+		}
+	}
 }
 
 func (w *Worker) loop(ctx context.Context, id int) {

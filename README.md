@@ -1,139 +1,99 @@
 # IncidentLens
 
-An observability and AI-assisted incident investigation platform for distributed applications.
-A 30-day capstone: see [docs/project-scope.md](docs/project-scope.md) for the full plan.
+See what your services are doing, get told when one breaks, and get a report that shows its evidence.
 
-**Status:** Phases 1 to 5 of 8 are built, and IncidentLens accepts standard OpenTelemetry (OTLP) data.
+IncidentLens collects traces and logs from any app that speaks OpenTelemetry. It works out request rates, errors and
+latency, opens an incident when a service stays unhealthy, and explains where the fault most likely is, with a link to every
+trace and log behind each claim. Claude can write the investigation too, and any answer that cites evidence it was not given is rejected.
 
-| Phase | What works |
-| --- | --- |
-| 1. Foundations | Go API, PostgreSQL with migrations, React status page, Compose, CI |
-| 2. Demo application | Checkout, payment and inventory services with traces, logs, faults and synthetic traffic |
-| 3. Data plane | Telemetry ingestion, durable queue, worker pool, 30-second metrics, query API |
-| 4. Dashboard | Overview charts, service map, trace waterfall, log explorer |
-| OTLP | Any OpenTelemetry SDK or Collector can send traces and logs |
-| 5. Incidents | Rule-based detection with deduplication, service health, incident timeline, demo failure scenarios |
+![An incident with its evidence report](docs/images/incident.png)
 
-Not built yet: AI investigation (6).
+**What it does**
 
-## Quick start
+- **Takes standard telemetry.** OTLP over HTTP from any OpenTelemetry SDK or Collector. No special agent.
+- **Does not lose accepted data.** Batches go through a durable queue in PostgreSQL. Workers can be killed mid-batch and retries never double-count.
+- **Stays quiet.** It takes two bad 30-second windows with enough traffic to open an incident and three good ones to close it. A lasting problem stays one incident.
+- **Shows its work.** Reports say how confident they are, what they could not see, and link to the records they used.
 
-Requires Docker with Compose, Go 1.26+ and Node 22+.
+Measured on a 4-core machine: it stored 8,000 spans and logs a second without falling behind, and 95% could be queried within half a second. [How it was measured](benchmarks/README.md).
+
+## Try it
+
+You need Docker with Compose. This starts IncidentLens with a small demo shop you can break on purpose:
 
 ```sh
-docker compose up --build
+git clone https://github.com/MANASYUC/incidentlens.git && cd incidentlens
+deploy/setup.sh --demo
+docker compose -f deploy/compose.yaml up -d --build --wait
+grep ^ADMIN_TOKEN= deploy/.env
 ```
 
-| URL | What |
-| --- | --- |
-| http://localhost:5173 | Dashboard: overview, incidents, service map, traces, logs, demo controls |
-| http://localhost:4318 | OTLP/HTTP receiver for your own apps (see below) |
-| http://localhost:8080/healthz | Liveness: the API process is up |
-| http://localhost:8080/readyz | Readiness: the API can reach PostgreSQL (503 if not) |
-| http://localhost:8080/v1/services | Requests, errors and p95 latency per service |
-| http://localhost:8080/v1/services/graph | Which service calls which |
-| http://localhost:8080/v1/traces | Recent traces; add an ID to open one |
-| http://localhost:8080/v1/ingestion | Queue depth and failed jobs |
-| http://localhost:8080/v1/incidents | Detected incidents; add an ID for the timeline |
+Open http://localhost:8088 and sign in with that token. Then:
 
-The demo traffic starts by itself, so the `/v1` pages fill within a minute.
-To see an incident, open **Demo controls** in the dashboard and start a scenario such as
-*Payment database slowdown*. Incidents open after about a minute and resolve on their own
-once the scenario ends. How detection works: [ADR 0005](docs/decisions/0005-incident-detection.md).
-See the [API reference](docs/api.md) for every endpoint and filter.
+1. Watch the **Overview** fill for a minute.
+2. Open **Demo controls** and start *Payment service outage*.
+3. In about a minute and a half an incident opens. Its page shows what happened and where the fault is. Click a cited trace to see it.
+4. Press *Reset all faults* and watch the incident recover.
 
-## AI investigation (optional)
+The [demo walkthrough](docs/demo.md) takes this further. To run it for real, on a server, or to back it up, see the [runbook](docs/runbook.md).
 
-Every incident page has an **Investigation** panel. The *Evidence only* tab
-needs nothing: it is computed from the telemetry by fixed rules. The *AI
-(Claude)* tab sends the same evidence to Claude and checks every citation in
-the answer. It needs an Anthropic API key, which only the worker receives:
+![The service map while payment is failing](docs/images/map.png)
+
+## Connect your own app
+
+Set the standard OpenTelemetry variables, using the `INGEST_TOKEN` from `deploy/.env`:
 
 ```sh
-export ANTHROPIC_API_KEY=sk-ant-...   # or put it in .env next to compose.yaml
-docker compose up -d                  # recreates api and worker with the key
-```
-
-Each run is one request to `claude-opus-5-6` (set `AI_MODEL` to change it),
-which uses API credit. Starting a run needs the admin token, which the dev
-dashboard adds for you. Without a key the tab says AI is off and everything
-else works. `AI_ENABLED=true AI_MODEL=stub` runs the whole pipeline with a
-stub that returns the evidence-only report, for tests and keyless demos.
-To score the reports against the demo scenarios' known causes, run a few
-scenarios one at a time and then `make evaluate`. Design: [ADR 0006](docs/decisions/0006-evidence-reports.md) and
-[ADR 0007](docs/decisions/0007-ai-investigation.md).
-
-## Send telemetry from your own app
-
-IncidentLens speaks OTLP/HTTP, the standard OpenTelemetry protocol. Point any OpenTelemetry SDK
-or Collector at it with the standard environment variables:
-
-```sh
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8088/otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20dev-ingest-token"   # your INGEST_TOKEN
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<INGEST_TOKEN>"
 export OTEL_SERVICE_NAME=my-service
 ```
 
-Traces and logs are accepted (protobuf or JSON, gzip optional). Service-map edges come from
-trace context: a call to another instrumented service is drawn to that service automatically.
-For uninstrumented dependencies (databases, third-party APIs) set `peer.service`, `db.system`
-or `server.address` on the client span. Details: [ADR 0004](docs/decisions/0004-otlp-ingestion.md).
+Send traces and logs. Metrics are worked out from the traces, so there is no metrics endpoint. Calls between instrumented services appear on the
+map by themselves; for a database or third-party API set `peer.service`, `db.system` or `server.address` on the client span
+([details](docs/decisions/0004-otlp-ingestion.md)). For gRPC, or many apps, put an OpenTelemetry Collector in between:
+[a working example with a Python app](examples/otel-collector).
 
-**Through an OpenTelemetry Collector** (gRPC or HTTP from your apps, any language):
-[examples/otel-collector](examples/otel-collector) has a Collector config and a Python app.
-CI runs it on every change:
+## AI investigation (optional)
+
+Every incident has an *Evidence only* report, made by fixed rules. To add the *AI (Claude)* one, put an
+[Anthropic API key](https://platform.claude.com/) in `deploy/.env` as `ANTHROPIC_API_KEY` and run the `up` command again.
+Each run is one request to `claude-opus-5-6` (`AI_MODEL` changes it) and costs API credit. Only the admin can start one, at most 50 a day
+(`AI_DAILY_LIMIT`). The incident's evidence, which includes log messages and operation names, is sent to Anthropic; nothing is sent otherwise.
+
+## Limits, honestly
+
+- One host and one PostgreSQL. No high availability.
+- Two shared sign-in tokens, not user accounts.
+- Telemetry is kept for 24 hours by default. It is a tool for incidents, not an archive.
+- Detection looks at error rate and p95 latency of incoming requests, with the same limits for every service. It does not learn what is normal for yours.
+- There are no notifications. You see an incident when you look.
+- The evidence-only report was scored on this demo's own failures, 6 of 6 correct. That shows the pipeline works on known cases, not that it will find the cause of any outage. The AI report has not been scored yet.
+
+## Develop
+
+Needs Go 1.26+, Node 22+ and Docker.
 
 ```sh
-docker compose -f compose.yaml -f examples/otel-collector/compose.yaml up -d --build
-pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-grpc
-examples/otel-collector/check.sh   # sends 40 Python traces via the Collector and checks them
+docker compose up --build    # live-reloading dashboard on http://localhost:5173, no sign-in, demo shop included
+make check                   # formatting, tests, web build (about 1 min; TEST_DATABASE_URL adds the database tests)
+make verify                  # a fresh stack, a Python app through a Collector, browser tests (about 8 min)
+make bench                   # the benchmark (about 6 min)
+make evaluate                # score the reports against the demo failures' known causes
 ```
 
-Useful commands (see the [Makefile](Makefile)):
+| Where | What |
+| --- | --- |
+| `cmd/` | `api`, `worker`, `traffic-generator`, `loadtest`, `evaluate` |
+| `internal/otlp`, `telemetry`, `queue`, `worker`, `storage` | The path from an OTLP request to stored data |
+| `internal/incidents`, `investigate` | Detection; evidence, reports and Claude |
+| `internal/httpapi`, `config` | API, access control, settings |
+| `demo/`, `internal/demo`, `internal/scenarios` | The demo shop and its failures |
+| `web/` | Dashboard: React, TypeScript, Vite |
+| `deploy/`, `benchmarks/`, `examples/` | Release files, load test, Collector example |
 
-```sh
-make test       # Go tests with the race detector (database tests need TEST_DATABASE_URL)
-make lint       # gofmt + go vet
-make psql       # SQL shell on the IncidentLens database
-make clean-env  # stop everything and delete the database volume
-```
+**Read next:** [architecture](docs/architecture.md), [API](docs/api.md), [design decisions](docs/decisions/),
+[runbook](docs/runbook.md), [benchmarks](benchmarks/README.md), [demo walkthrough](docs/demo.md).
 
-Run the API without Docker: `cp .env.example .env`, start Postgres, then `go run ./cmd/api`.
-
-## Layout
-
-```text
-cmd/api/              API entry point (config, DB pool, graceful shutdown)
-cmd/worker/           Processes queued telemetry
-cmd/traffic-generator Sends synthetic checkouts to the demo application
-demo/                 Checkout, payment and inventory services
-internal/config/      Environment-based configuration
-internal/httpapi/     HTTP handlers and middleware
-internal/healthclient Typed HTTP client for the API
-internal/telemetry/   Internal telemetry model and validation
-internal/otlp/        OTLP/HTTP receiver and conversion
-internal/queue/       Durable job queue on PostgreSQL
-internal/worker/      Worker pool and housekeeping
-internal/storage/     Telemetry writes and queries
-internal/demo/        Shared demo service code and fault injection
-migrations/           SQL migrations (golang-migrate format)
-web/                  React + TypeScript + Vite frontend
-docs/                 Architecture, decisions and learning log
-```
-
-The layout follows section 14 of the scope and grows as phases add packages.
-
-## Phase 1 exercises (yours to do)
-
-These come from the scope's verification column and are left for you on purpose:
-
-1. **Day 1:** Explain logs, metrics and traces using one checkout request. Write it in `docs/learning/day-01.md`.
-2. **Day 2:** Change the `/healthz` handler yourself (for example, add an `uptime_seconds` field) and add a test for it.
-3. **Day 3:** Run `make clean-env && make up`, then `make psql` and query `app_info`. Write the next migration yourself (for example, add a row or a column) and roll it back.
-
-## Documentation
-
-- [Architecture](docs/architecture.md)
-- [Decision records](docs/decisions/)
-- [Learning log](docs/learning/)
+Built as a 30-day capstone with Claude Code. The original plan is in [docs/project-scope.md](docs/project-scope.md).

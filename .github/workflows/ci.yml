@@ -151,3 +151,56 @@ jobs:
         if: always()
         working-directory: .
         run: docker compose down --volumes
+
+  release:
+    # Installs deploy/ the way the runbook says, over HTTPS, then checks it
+    # from the outside: access control, telemetry in and out, an incident
+    # and its report. Also proves a backup restores.
+    runs-on: ubuntu-latest
+    needs: [go, web]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refuses to start without secrets
+        run: |
+          if docker compose -f deploy/compose.yaml config -q 2>/tmp/err; then echo "started without secrets"; exit 1; fi
+          grep -q "run deploy/setup.sh first" /tmp/err
+      - name: Install
+        run: |
+          deploy/setup.sh --demo
+          # HTTPS with Caddy's own certificate authority, as no public name points here.
+          sed -i 's|^SITE_ADDRESS=.*|SITE_ADDRESS=localhost|; s|^HTTPS_PORT=.*|HTTPS_PORT=443|' deploy/.env
+          echo "DETECT_INTERVAL=5s" >> deploy/.env
+          docker compose -f deploy/compose.yaml up -d --build --wait
+          docker compose -f deploy/compose.yaml cp web:/data/caddy/pki/authorities/local/root.crt /tmp/root.crt
+      - name: Smoke test, with an incident
+        env:
+          CURL_CA_BUNDLE: /tmp/root.crt
+        run: deploy/smoke.sh --incident
+      - name: Only the proxy is reachable
+        run: |
+          for port in 8080 4318 5432 8083 8084; do
+            if curl -s -o /dev/null --max-time 2 "http://localhost:$port"; then echo "port $port is open"; exit 1; fi
+          done
+      - name: Back up and restore
+        working-directory: deploy
+        run: |
+          incidents() { docker compose exec -T postgres psql -U incidentlens -Atc 'SELECT count(*) FROM incidents'; }
+          before=$(incidents); test "$before" -gt 0
+          ./backup.sh
+          docker compose stop api worker
+          docker compose exec -T postgres psql -q -U incidentlens -c 'TRUNCATE incidents CASCADE'
+          test "$(incidents)" = 0
+          docker compose exec -T postgres pg_restore -U incidentlens -d incidentlens --clean --if-exists < backups/*.dump
+          test "$(incidents)" = "$before"
+          docker compose up -d --wait
+      - name: Smoke test after the restore
+        env:
+          CURL_CA_BUNDLE: /tmp/root.crt
+        run: deploy/smoke.sh
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f deploy/compose.yaml logs --tail 200
+      - name: Stop
+        if: always()
+        run: docker compose -f deploy/compose.yaml down --volumes
