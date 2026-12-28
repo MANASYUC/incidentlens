@@ -55,6 +55,11 @@ func TestIncidentAndDemoEndpoints(t *testing.T) {
 		t.Errorf("report for an incident without telemetry = %d %s", rec.Code, rec.Body)
 	}
 
+	if rec := do("GET", "/v1/incidents/7", "", ""); !strings.Contains(rec.Body.String(), `"rules":{"max_error_rate":0.05,"max_p95_ms":500,`) ||
+		!strings.Contains(rec.Body.String(), `"kind":"health"`) {
+		t.Errorf("incident = %s, want the limits it was judged by", rec.Body)
+	}
+
 	for _, c := range []struct {
 		method, path, token, body string
 		want                      int
@@ -69,6 +74,10 @@ func TestIncidentAndDemoEndpoints(t *testing.T) {
 		{"GET", "/v1/incidents/7/investigations", "", "", 200},
 		{"POST", "/v1/incidents/7/investigations", "", "", 401},
 		{"POST", "/v1/incidents/7/investigations", "demo-tok", "", 503}, // AI off
+		{"POST", "/v1/incidents/7/close", "", "", 401},
+		{"POST", "/v1/incidents/42/close", "demo-tok", "", 404},
+		{"POST", "/v1/incidents/7/close", "demo-tok", "", 204},
+		{"POST", "/v1/incidents/7/close", "demo-tok", "", 409},
 		{"GET", "/v1/investigations/1", "", "", 404},
 		{"GET", "/v1/investigations/x", "", "", 400},
 		{"GET", "/v1/demo/status", "", "", 200},

@@ -4,6 +4,7 @@ import { href } from '../router'
 const HEALTH: Record<Health, { label: string; cls: string; hint: string }> = {
   healthy: { label: 'Healthy', cls: 'ok', hint: 'Recent windows are within the rules' },
   degraded: { label: 'Degraded', cls: 'bad', hint: 'Recent windows broke an error-rate or latency rule' },
+  low_traffic: { label: 'Low traffic', cls: 'muted', hint: 'Too few recent requests to judge' },
   no_data: { label: 'No data', cls: 'warn', hint: 'No recent inbound requests, so health is unknown' },
   unknown: { label: 'Not judged', cls: 'muted', hint: 'The detector has not evaluated this service yet' },
 }

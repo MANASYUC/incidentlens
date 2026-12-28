@@ -63,12 +63,16 @@ func run(logger *slog.Logger) error {
 		defer pool.Close()
 		q := queue.New(pool)
 		q.MaxPending = cfg.MaxPendingJobs
+		rules := incidents.DefaultRules().With(cfg.MaxErrorRate, cfg.MaxP95Ms, cfg.MaxP95ByService)
+		collector := investigate.NewCollector(pool, rules)
 		api = httpapi.NewServer(pool, logger, version).WithDeps(httpapi.Deps{
 			Store:          storage.New(pool),
 			Queue:          q,
 			IngestToken:    cfg.IngestToken,
 			Incidents:      incidents.NewStore(pool),
-			Evidence:       investigate.NewCollector(pool, incidents.DefaultRules()),
+			Evidence:       collector,
+			Reports:        &investigate.Reports{Pool: pool, Collector: collector, Logger: logger},
+			Rules:          rules,
 			Investigations: investigate.NewJobs(pool),
 			AIModel:        aiModel(cfg),
 			AIDailyLimit:   cfg.AIDailyLimit,

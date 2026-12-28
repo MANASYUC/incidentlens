@@ -22,8 +22,10 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 // Incident is one row of GET /v1/incidents.
 type Incident struct {
-	IncidentID    int64      `json:"incident_id"`
-	Fingerprint   string     `json:"fingerprint"`
+	IncidentID  int64  `json:"incident_id"`
+	Fingerprint string `json:"fingerprint"`
+	// Kind is "health" (errors or latency) or "silence" (stopped reporting).
+	Kind          string     `json:"kind"`
 	Service       string     `json:"service"`
 	Status        string     `json:"status"`
 	Title         string     `json:"title"`
@@ -74,12 +76,12 @@ type Detail struct {
 	SampleTraces []SampleTrace `json:"sample_traces"`
 }
 
-const incidentCols = `i.incident_id, i.fingerprint, s.name, i.status, i.title, i.opened_at, i.updated_at,
+const incidentCols = `i.incident_id, i.fingerprint, i.kind, s.name, i.status, i.title, i.opened_at, i.updated_at,
 	i.resolved_at, i.first_window, i.last_window, i.peak_error_rate, i.peak_p95_ms`
 
 func scanIncident(row pgx.Row, extra ...any) (Incident, error) {
 	var i Incident
-	dest := append([]any{&i.IncidentID, &i.Fingerprint, &i.Service, &i.Status, &i.Title, &i.OpenedAt,
+	dest := append([]any{&i.IncidentID, &i.Fingerprint, &i.Kind, &i.Service, &i.Status, &i.Title, &i.OpenedAt,
 		&i.UpdatedAt, &i.ResolvedAt, &i.FirstWindow, &i.LastWindow, &i.PeakErrorRate, &i.PeakP95Ms}, extra...)
 	return i, row.Scan(dest...)
 }
@@ -201,4 +203,32 @@ func (s *Store) Get(ctx context.Context, id int64) (*Detail, error) {
 		d.SampleTraces = append(d.SampleTraces, t)
 	}
 	return d, rows.Err()
+}
+
+// ErrNotActive is returned when closing an incident that has already ended.
+var ErrNotActive = errors.New("incident is not active")
+
+// Close ends an active incident by hand: for a service that was retired or
+// renamed, or a problem known to be over. If the service is in fact still
+// failing, the detector opens a new incident on its next bad windows.
+func (s *Store) Close(ctx context.Context, id int64) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE incidents SET status = 'resolved', resolved_at = now(), updated_at = now()
+			WHERE incident_id = $1 AND status <> 'resolved'`, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM incidents WHERE incident_id = $1)`, id).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				return ErrNotFound
+			}
+			return ErrNotActive
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO incident_events (incident_id, recorded_at, kind, message) VALUES ($1, now(), 'closed', 'closed by hand')`, id)
+		return err
+	})
 }

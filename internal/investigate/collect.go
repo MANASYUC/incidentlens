@@ -33,6 +33,7 @@ func (c *Collector) Collect(ctx context.Context, incidentID int64) (*Evidence, e
 		return nil, err
 	}
 	inc := d.Incident
+	c = &Collector{pool: c.pool, incidents: c.incidents, rules: c.rules.For(inc.Service)}
 	e := &Evidence{
 		Incident: inc,
 		From:     inc.FirstWindow.Add(-storage.WindowSize),
@@ -44,6 +45,10 @@ func (c *Collector) Collect(ctx context.Context, incidentID int64) (*Evidence, e
 	}
 	steps := []func(context.Context, *Evidence) error{
 		c.metrics, c.causes, c.logs, c.dependencies,
+	}
+	if inc.Kind == incidents.KindSilence {
+		e.To = silenceEnd(inc)
+		steps = []func(context.Context, *Evidence) error{c.silence, c.logs, c.dependencies}
 	}
 	for _, step := range steps {
 		if err := step(ctx, e); err != nil {
@@ -59,7 +64,7 @@ func (c *Collector) Collect(ctx context.Context, incidentID int64) (*Evidence, e
 // it covers.
 func (c *Collector) metrics(ctx context.Context, e *Evidence) error {
 	rows, err := c.pool.Query(ctx, `
-		SELECT mw.window_start, mw.request_count, mw.error_count, mw.p95_ms
+		SELECT mw.window_start, mw.request_count, mw.error_count, mw.p95_ms, mw.verdict
 		FROM metric_windows mw JOIN services sv USING (service_id)
 		WHERE sv.name = $1 AND mw.window_start >= $2 AND mw.window_start <= $3
 		ORDER BY mw.window_start`,
@@ -73,14 +78,21 @@ func (c *Collector) metrics(ctx context.Context, e *Evidence) error {
 	errs, slow := false, false
 	for rows.Next() {
 		var w incidents.Window
-		if err := rows.Scan(&w.Start, &w.RequestCount, &w.ErrorCount, &w.P95Ms); err != nil {
+		var verdict *string
+		if err := rows.Scan(&w.Start, &w.RequestCount, &w.ErrorCount, &w.P95Ms, &verdict); err != nil {
 			return err
+		}
+		// The detector's own verdict, so the report and the incident agree.
+		v, _ := c.rules.Classify(w)
+		judged := v.String()
+		if verdict != nil {
+			judged = *verdict
 		}
 		id := storage.MetricEvidenceID(e.Incident.Service, w.Start)
 		if w.Start.Before(e.Incident.FirstWindow) {
 			// Only windows the detector would call healthy make a baseline;
 			// a run-up of bad windows is part of the incident, not normal.
-			if v, _ := c.rules.Classify(w); v != incidents.Healthy {
+			if judged != incidents.Healthy.String() {
 				continue
 			}
 			e.Baseline.Windows++
@@ -92,9 +104,8 @@ func (c *Collector) metrics(ctx context.Context, e *Evidence) error {
 			e.Baseline.IDs = append(e.Baseline.IDs, id)
 			continue
 		}
-		v, _ := c.rules.Classify(w)
 		mw := MetricWindow{ID: id, WindowStart: w.Start, RequestCount: w.RequestCount,
-			ErrorRate: w.ErrorRate(), P95Ms: w.P95Ms, Unhealthy: v == incidents.Unhealthy}
+			ErrorRate: w.ErrorRate(), P95Ms: w.P95Ms, Unhealthy: judged == incidents.Unhealthy.String()}
 		if mw.Unhealthy {
 			errs = errs || mw.ErrorRate > c.rules.MaxErrorRate
 			slow = slow || (w.P95Ms != nil && *w.P95Ms > c.rules.MaxP95Ms)
@@ -121,6 +132,10 @@ func (c *Collector) metrics(ctx context.Context, e *Evidence) error {
 	return nil
 }
 
+// maxOwnDepth bounds how many of a service's own internal spans, one inside
+// the other, are followed down from a request to the call it made.
+const maxOwnDepth = 32
+
 // badSpan is one failing or slow inbound request, with the call it made
 // that failed or took longest.
 type badSpan struct {
@@ -133,6 +148,9 @@ type badSpan struct {
 	callMs     *float64
 	callee     *string
 	calleeSeen bool
+	// broken is true when other spans of this request are missing their
+	// parent, so a call it made may not be recognizable as its own.
+	broken bool
 }
 
 // causes classifies the service's failing and slow requests by where they
@@ -140,7 +158,12 @@ type badSpan struct {
 func (c *Collector) causes(ctx context.Context, e *Evidence) error {
 	rows, err := c.pool.Query(ctx, `
 		SELECT b.trace_id, b.span_id, b.operation, b.start_time, b.duration_ms, b.status, b.http_status,
-		       ch.span_id, ch.operation, ch.status, ch.duration_ms, ch.callee, ch.seen
+		       ch.span_id, ch.operation, ch.status, ch.duration_ms, ch.callee, ch.seen,
+		       EXISTS (
+		           SELECT 1 FROM spans o WHERE o.trace_id = b.trace_id AND o.span_id <> b.span_id
+		             AND o.start_time >= b.start_time AND o.start_time <= b.end_time AND o.parent_span_id IS NOT NULL
+		             AND NOT EXISTS (SELECT 1 FROM spans p WHERE p.trace_id = o.trace_id AND p.span_id = o.parent_span_id)
+		       ) AS broken
 		FROM (
 		    SELECT sp.* FROM spans sp JOIN services sv USING (service_id)
 		    WHERE sv.name = $1 AND sp.kind = 'server' AND sp.start_time >= $2 AND sp.start_time < $3
@@ -148,18 +171,26 @@ func (c *Collector) causes(ctx context.Context, e *Evidence) error {
 		    ORDER BY sp.start_time LIMIT $5
 		) b
 		LEFT JOIN LATERAL (
-		    -- The direct call that failed, else the slowest one.
+		    -- The calls this request made: client spans under it, directly or
+		    -- inside the service's own internal spans (own). Take the one that
+		    -- failed, else the slowest.
+		    WITH RECURSIVE own AS (
+		        SELECT b.span_id, 0 AS depth
+		        UNION ALL
+		        SELECT i.span_id, own.depth + 1 FROM own
+		        JOIN spans i ON i.trace_id = b.trace_id AND i.parent_span_id = own.span_id
+		        WHERE i.kind = 'internal' AND i.service_id = b.service_id AND own.depth < $6
+		    )
 		    SELECT c.span_id, c.operation, c.status, c.duration_ms,
-		           coalesce(callee.name, c.peer_service) AS callee, callee.name IS NOT NULL AS seen
-		    FROM spans c
+		           coalesce(callee.name, c.peer_service, 'an unnamed service') AS callee, callee.name IS NOT NULL AS seen
+		    FROM own JOIN spans c ON c.trace_id = b.trace_id AND c.parent_span_id = own.span_id AND c.kind = 'client'
 		    LEFT JOIN LATERAL (
 		        SELECT sv.name FROM spans x JOIN services sv USING (service_id)
 		        WHERE x.trace_id = c.trace_id AND x.parent_span_id = c.span_id AND x.kind = 'server' LIMIT 1
 		    ) callee ON true
-		    WHERE c.trace_id = b.trace_id AND c.parent_span_id = b.span_id AND c.kind = 'client'
 		    ORDER BY (c.status = 'error') DESC, c.duration_ms DESC LIMIT 1
 		) ch ON true`,
-		e.Incident.Service, e.Incident.FirstWindow, e.To, c.rules.MaxP95Ms, MaxBadSpans+1)
+		e.Incident.Service, e.Incident.FirstWindow, e.To, c.rules.MaxP95Ms, MaxBadSpans+1, maxOwnDepth)
 	if err != nil {
 		return err
 	}
@@ -169,7 +200,7 @@ func (c *Collector) causes(ctx context.Context, e *Evidence) error {
 		var b badSpan
 		var seen *bool
 		if err := rows.Scan(&b.ex.TraceID, &b.ex.ID, &b.ex.Operation, &b.ex.StartTime, &b.ex.DurationMs,
-			&b.ex.Status, &b.ex.HTTPStatus, &b.callID, &b.callOp, &b.callStatus, &b.callMs, &b.callee, &seen); err != nil {
+			&b.ex.Status, &b.ex.HTTPStatus, &b.callID, &b.callOp, &b.callStatus, &b.callMs, &b.callee, &seen, &b.broken); err != nil {
 			return err
 		}
 		b.ex.ID = storage.SpanEvidenceID(b.ex.TraceID, b.ex.ID)
@@ -207,6 +238,9 @@ func classify(bad []badSpan) []Cause {
 			order = append(order, k)
 		}
 		cs.Count++
+		if b.broken {
+			cs.Broken++
+		}
 		totals[k.kind]++
 		durations[k] = append(durations[k], ms)
 		if len(cs.Examples) < MaxExampleSpans {
@@ -370,10 +404,17 @@ func gaps(e *Evidence) []string {
 	g := []string{
 		"IncidentLens collects requests, traces and logs only. CPU, memory, connection pools, queue depth and deploy history are not collected.",
 	}
-	if e.Baseline.Windows < 3 {
+	if e.Silence != nil {
+		g = append(g, "Silence looks the same whether a service crashed, was stopped on purpose, or only lost its connection to IncidentLens.")
+		if e.Silence.CallsSince == 0 {
+			g = append(g, "No calls to "+e.Incident.Service+" were seen after it went quiet, so nothing here shows whether it still answers.")
+		}
+	} else if e.Baseline.Windows < 3 {
 		g = append(g, "Fewer than 3 healthy windows before the incident, so there is little normal behaviour to compare with.")
 	}
-	if e.BadSpans == 0 {
+	if e.Silence != nil {
+		// Nothing below applies: there are no requests to classify.
+	} else if e.BadSpans == 0 {
 		g = append(g, "No failing or slow requests were found in the window, so the cause cannot be located from traces.")
 	} else if e.BadSpans < 20 {
 		g = append(g, "Fewer than 20 failing or slow requests, so the breakdown by cause rests on a small sample.")
@@ -382,6 +423,10 @@ func gaps(e *Evidence) []string {
 		g = append(g, "More failing or slow requests than the examination limit; only the first "+itoa(MaxBadSpans)+" were classified.")
 	}
 	for _, cs := range e.Causes {
+		if cs.Where == "self" && cs.Broken > 0 {
+			g = append(g, itoa(int64(cs.Broken))+" of "+itoa(int64(cs.Count))+" of the requests blamed on "+e.Incident.Service+
+				" itself have spans missing from their trace, so a failing call may be hidden.")
+		}
 		if cs.Where == "dependency" && !cs.Instrumented {
 			g = append(g, cs.Dependency+" sends no telemetry of its own, so what happened inside it cannot be seen; only the calls to it were measured.")
 		}

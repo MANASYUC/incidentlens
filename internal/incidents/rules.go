@@ -1,44 +1,78 @@
 // Package incidents turns metric windows into service health and incidents.
 //
-// The detector judges each completed 30-second window once:
+// The detector judges each completed 30-second window:
 //
-//	insufficient: fewer than MinRequests inbound requests, so no verdict
-//	unhealthy:    error rate above MaxErrorRate, or p95 above MaxP95Ms
+//	unhealthy:    error rate above MaxErrorRate, or p95 above MaxP95Ms, with
+//	              at least MinBad requests that failed or were slow
 //	healthy:      otherwise
+//	insufficient: fewer than MinRequests inbound requests, so no verdict
+//
+// A window with too few requests is first pooled with the quiet windows just
+// before it, up to PoolWindows of them, so a low-traffic service is judged
+// too, only more slowly. A window that changes after it was judged, because a
+// slow request finished late, is judged again.
 //
 // An incident opens after OpenAfter consecutive unhealthy windows, moves to
 // recovering on the first healthy window, reopens if it turns unhealthy
 // again, and resolves after ResolveAfter consecutive healthy windows.
-// Missing telemetry never counts as healthy.
+// Missing telemetry never counts as healthy, and a service that had steady
+// traffic and then goes silent gets an incident of its own (silence.go).
 package incidents
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
 // Rules are the detection thresholds. The defaults are starting points to
 // tune against recorded baseline traffic, not universal truths.
 type Rules struct {
-	MaxErrorRate float64       // e.g. 0.05 = 5%
-	MaxP95Ms     float64       // e.g. 500
-	MinRequests  int           // windows with fewer requests are not judged
-	OpenAfter    int           // consecutive unhealthy windows to open
-	ResolveAfter int           // consecutive healthy windows to resolve
-	StaleAfter   time.Duration // no windows for this long means no_data
+	MaxErrorRate float64 // e.g. 0.05 = 5%
+	MaxP95Ms     float64 // e.g. 500
+	// MaxP95ByService replaces MaxP95Ms for services that are slow by design.
+	MaxP95ByService map[string]float64
+	MinRequests     int           // fewer requests than this are not judged
+	MinBad          int           // fewer failed or slow requests than this are not a problem
+	PoolWindows     int           // how many windows a quiet service is judged over, at most
+	OpenAfter       int           // consecutive unhealthy windows to open
+	ResolveAfter    int           // consecutive healthy windows to resolve
+	StaleAfter      time.Duration // no windows for this long means no_data
+	// SilentAfter is how many requests have to be missing, at the service's
+	// usual rate, before its silence counts as an incident.
+	SilentAfter float64
 }
 
-// DefaultRules returns the starting thresholds from the project scope.
+// DefaultRules returns the starting thresholds: the ones from the project
+// scope, plus MinBad and pooling (ADR 0011).
 func DefaultRules() Rules {
-	return Rules{MaxErrorRate: 0.05, MaxP95Ms: 500, MinRequests: 10, OpenAfter: 2, ResolveAfter: 3, StaleAfter: 2 * time.Minute}
+	return Rules{MaxErrorRate: 0.05, MaxP95Ms: 500, MinRequests: 10, MinBad: 3, PoolWindows: 10,
+		OpenAfter: 2, ResolveAfter: 3, StaleAfter: 2 * time.Minute, SilentAfter: 20}
 }
 
-// Window is one metric window for one service.
+// With returns the rules with other limits.
+func (r Rules) With(maxErrorRate, maxP95Ms float64, maxP95ByService map[string]float64) Rules {
+	r.MaxErrorRate, r.MaxP95Ms, r.MaxP95ByService = maxErrorRate, maxP95Ms, maxP95ByService
+	return r
+}
+
+// For returns the rules as they apply to one service.
+func (r Rules) For(service string) Rules {
+	if v, ok := r.MaxP95ByService[service]; ok {
+		r.MaxP95Ms = v
+	}
+	return r
+}
+
+// Window is one metric window for one service, or several quiet ones pooled.
 type Window struct {
 	Start        time.Time
 	RequestCount int
 	ErrorCount   int
 	P95Ms        *float64
+	// SlowCount is how many requests took longer than MaxP95Ms, or nil when
+	// that was not counted.
+	SlowCount *int
 }
 
 // ErrorRate is errors / requests, or 0 with no requests.
@@ -62,26 +96,44 @@ func (v Verdict) String() string {
 	return [...]string{"insufficient", "healthy", "unhealthy"}[v]
 }
 
+func parseVerdict(s *string) (Verdict, bool) {
+	if s != nil {
+		for _, v := range []Verdict{Insufficient, Healthy, Unhealthy} {
+			if v.String() == *s {
+				return v, true
+			}
+		}
+	}
+	return Insufficient, false
+}
+
 // Classify judges one window and explains why.
 func (r Rules) Classify(w Window) (Verdict, string) {
 	if w.RequestCount < r.MinRequests {
 		return Insufficient, fmt.Sprintf("only %d requests (need %d)", w.RequestCount, r.MinRequests)
 	}
-	var reasons []string
+	var over, few []string
 	if er := w.ErrorRate(); er > r.MaxErrorRate {
-		reasons = append(reasons, fmt.Sprintf("error rate %.1f%% > %.1f%%", er*100, r.MaxErrorRate*100))
+		if w.ErrorCount >= r.MinBad {
+			over = append(over, fmt.Sprintf("error rate %.1f%% > %.1f%%", er*100, r.MaxErrorRate*100))
+		} else {
+			few = append(few, fmt.Sprintf("%d of %d requests failed", w.ErrorCount, w.RequestCount))
+		}
 	}
 	if w.P95Ms != nil && *w.P95Ms > r.MaxP95Ms {
-		reasons = append(reasons, fmt.Sprintf("p95 %.0f ms > %.0f ms", *w.P95Ms, r.MaxP95Ms))
+		if w.SlowCount == nil || *w.SlowCount >= r.MinBad {
+			over = append(over, fmt.Sprintf("p95 %.0f ms > %.0f ms", *w.P95Ms, r.MaxP95Ms))
+		} else {
+			few = append(few, fmt.Sprintf("%d of %d requests were slow", *w.SlowCount, w.RequestCount))
+		}
 	}
-	if len(reasons) == 0 {
-		return Healthy, "within thresholds"
+	switch {
+	case len(over) > 0:
+		return Unhealthy, strings.Join(over, " and ")
+	case len(few) > 0:
+		return Healthy, fmt.Sprintf("%s, too few to be a problem (need %d)", strings.Join(few, " and "), r.MinBad)
 	}
-	msg := reasons[0]
-	if len(reasons) > 1 {
-		msg += " and " + reasons[1]
-	}
-	return Unhealthy, msg
+	return Healthy, "within limits"
 }
 
 // Status values for incidents.
@@ -101,7 +153,7 @@ type State struct {
 
 // Action is something the state machine decided, for the caller to persist.
 type Action struct {
-	Kind    string // opened, unhealthy, recovering, reopened, resolved
+	Kind    string // opened, unhealthy, recovering, reopened, silent, resolved, closed
 	Message string
 }
 

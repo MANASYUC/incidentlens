@@ -1,6 +1,6 @@
 # 0005: Rule-based incident detection with deduplication
 
-**Status:** Accepted (Phase 5)
+**Status:** Accepted (Phase 5). Extended by [ADR 0011](0011-quiet-late-and-silent.md): quiet services, late requests and silence.
 
 ## Context
 

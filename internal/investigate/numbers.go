@@ -88,6 +88,11 @@ func evidenceNumbers(e *Evidence) (pcts, durs []float64) {
 		p(*e.Baseline.ErrorRate)
 	}
 	d(e.Baseline.P95Ms)
+	if s := e.Silence; s != nil && s.CallsSince > 0 {
+		failed := float64(s.FailedSince) / float64(s.CallsSince)
+		p(failed)
+		p(1 - failed)
+	}
 	unhealthy := 0
 	for _, w := range e.Windows {
 		p(w.ErrorRate)

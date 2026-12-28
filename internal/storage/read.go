@@ -17,8 +17,11 @@ type ServiceSummary struct {
 	RPS          float64    `json:"rps"`
 	P95Ms        *float64   `json:"p95_ms"`
 	Instrumented bool       `json:"instrumented"`
-	// Health is the detector's verdict: healthy, degraded, no_data, or
-	// unknown before the detector has judged the service.
+	// MaxP95Ms is the detector's latency limit for this service. The API
+	// fills it in.
+	MaxP95Ms float64 `json:"max_p95_ms"`
+	// Health is the detector's verdict: healthy, degraded, low_traffic,
+	// no_data, or unknown before the detector has judged the service.
 	Health       string  `json:"health"`
 	HealthReason *string `json:"health_reason"`
 	// ActiveIncidentID is the service's open or recovering incident, if any.
@@ -28,6 +31,11 @@ type ServiceSummary struct {
 // Services summarizes each service's inbound requests over [from, to).
 // p95 is computed from raw span durations in the range, never by
 // averaging per-window percentiles.
+//
+// A service is listed while any of its spans are stored, while it is called
+// in the range (a dependency that sends no telemetry), or while it has an
+// active incident. So one that was renamed or retired leaves the list when
+// its telemetry expires.
 func (s *Store) Services(ctx context.Context, from, to time.Time) ([]ServiceSummary, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT sv.name, sv.first_seen_at,
@@ -43,6 +51,10 @@ func (s *Store) Services(ctx context.Context, from, to time.Time) ([]ServiceSumm
 		FROM services sv
 		LEFT JOIN spans sp ON sp.service_id = sv.service_id AND sp.kind = 'server'
 		                  AND sp.start_time >= $1 AND sp.start_time < $2
+		WHERE EXISTS (SELECT 1 FROM spans x WHERE x.service_id = sv.service_id)
+		   OR sv.name IN (SELECT x.peer_service FROM spans x WHERE x.kind = 'client' AND x.peer_service IS NOT NULL
+		                  AND x.start_time >= $1 AND x.start_time < $2)
+		   OR EXISTS (SELECT 1 FROM incidents i WHERE i.service_id = sv.service_id AND i.status <> 'resolved')
 		GROUP BY sv.service_id
 		ORDER BY sv.name`, from, to)
 	if err != nil {
@@ -145,12 +157,16 @@ type MetricWindow struct {
 	RPS          float64   `json:"rps"`
 	P50Ms        *float64  `json:"p50_ms"`
 	P95Ms        *float64  `json:"p95_ms"`
+	// Verdict is the detector's: healthy, unhealthy or insufficient, with its
+	// reason. Null while the window is not judged yet.
+	Verdict       *string `json:"verdict"`
+	VerdictReason *string `json:"verdict_reason"`
 }
 
 // Metrics returns windows in [from, to), optionally for one service.
 func (s *Store) Metrics(ctx context.Context, service string, from, to time.Time) ([]MetricWindow, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT sv.name, mw.window_start, mw.request_count, mw.error_count, mw.p50_ms, mw.p95_ms
+		SELECT sv.name, mw.window_start, mw.request_count, mw.error_count, mw.p50_ms, mw.p95_ms, mw.verdict, mw.verdict_reason
 		FROM metric_windows mw JOIN services sv USING (service_id)
 		WHERE mw.window_start >= $1 AND mw.window_start < $2
 		  AND ($3 = '' OR sv.name = $3)
@@ -162,7 +178,7 @@ func (s *Store) Metrics(ctx context.Context, service string, from, to time.Time)
 	out := []MetricWindow{}
 	for rows.Next() {
 		var m MetricWindow
-		if err := rows.Scan(&m.Service, &m.WindowStart, &m.RequestCount, &m.ErrorCount, &m.P50Ms, &m.P95Ms); err != nil {
+		if err := rows.Scan(&m.Service, &m.WindowStart, &m.RequestCount, &m.ErrorCount, &m.P50Ms, &m.P95Ms, &m.Verdict, &m.VerdictReason); err != nil {
 			return nil, err
 		}
 		m.ID = MetricEvidenceID(m.Service, m.WindowStart)

@@ -68,6 +68,10 @@ services:
       DEMO_PAYMENT_URL: http://payment:8081
       DEMO_INVENTORY_URL: http://inventory:8082
       DEMO_TRAFFIC_URL: http://traffic:8084
+      # Detection limits, so reports use the ones the detector used.
+      DETECT_ERROR_PERCENT: ${DETECT_ERROR_PERCENT:-}
+      DETECT_P95_MS: ${DETECT_P95_MS:-}
+      DETECT_P95_MS_BY_SERVICE: ${DETECT_P95_MS_BY_SERVICE:-}
       # The API only learns that AI is on; the key goes to the worker alone.
       AI_ENABLED: ${AI_ENABLED:-${ANTHROPIC_API_KEY:+true}}
       AI_MODEL: ${AI_MODEL:-claude-opus-5-6}
@@ -85,6 +89,9 @@ services:
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
       ENVIRONMENT: ${ENVIRONMENT:-production}
       DETECT_INTERVAL: ${DETECT_INTERVAL:-15s}
+      DETECT_ERROR_PERCENT: ${DETECT_ERROR_PERCENT:-}
+      DETECT_P95_MS: ${DETECT_P95_MS:-}
+      DETECT_P95_MS_BY_SERVICE: ${DETECT_P95_MS_BY_SERVICE:-}
       RETENTION: ${RETENTION:-24h}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_ENABLED: ${AI_ENABLED:-}

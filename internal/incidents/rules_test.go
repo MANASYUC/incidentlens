@@ -6,6 +6,19 @@ import (
 )
 
 func p(v float64) *float64 { return &v }
+func n(v int) *int         { return &v }
+
+func TestRulesForOneService(t *testing.T) {
+	r := DefaultRules()
+	r.MaxP95ByService = map[string]float64{"reports": 5000}
+	w := Window{RequestCount: 100, P95Ms: p(2000)}
+	if v, _ := r.For("reports").Classify(w); v != Healthy {
+		t.Errorf("reports is slow by design, got %v", v)
+	}
+	if v, _ := r.For("checkout").Classify(w); v != Unhealthy {
+		t.Errorf("checkout keeps the default limit, got %v", v)
+	}
+}
 
 func TestClassify(t *testing.T) {
 	r := DefaultRules()
@@ -20,6 +33,10 @@ func TestClassify(t *testing.T) {
 		{"errors", Window{RequestCount: 100, ErrorCount: 6, P95Ms: p(40)}, Unhealthy},
 		{"slow", Window{RequestCount: 100, P95Ms: p(900)}, Unhealthy},
 		{"no latency data", Window{RequestCount: 100}, Healthy},
+		{"one unlucky request in ten", Window{RequestCount: 10, ErrorCount: 1, P95Ms: p(40)}, Healthy},
+		{"three failures in ten", Window{RequestCount: 10, ErrorCount: 3, P95Ms: p(40)}, Unhealthy},
+		{"one slow request in ten", Window{RequestCount: 10, P95Ms: p(900), SlowCount: n(1)}, Healthy},
+		{"three slow requests in ten", Window{RequestCount: 10, P95Ms: p(900), SlowCount: n(3)}, Unhealthy},
 	}
 	for _, c := range cases {
 		if got, why := r.Classify(c.w); got != c.want {

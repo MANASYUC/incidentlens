@@ -12,7 +12,7 @@ trace and log behind each claim. Claude can write the investigation too, and any
 
 - **Takes standard telemetry.** OTLP over HTTP from any OpenTelemetry SDK or Collector. No special agent.
 - **Does not lose accepted data.** Batches go through a durable queue in PostgreSQL. Workers can be killed mid-batch and retries never double-count.
-- **Stays quiet.** It takes two bad 30-second windows with enough traffic to open an incident and three good ones to close it. A lasting problem stays one incident.
+- **Stays quiet.** It takes two bad 30-second windows and at least three failed or slow requests to open an incident, and three good windows to close it. A lasting problem stays one incident.
 - **Shows its work.** Reports say how confident they are, what they could not see, and link to the records they used.
 
 Measured on a 4-core machine: it stored 8,000 spans and logs a second without falling behind, and 95% could be queried within half a second. [How it was measured](benchmarks/README.md).
@@ -67,7 +67,7 @@ Each run is one request to `claude-opus-5-6` (`AI_MODEL` changes it) and costs A
 - One host and one PostgreSQL. No high availability.
 - Two shared sign-in tokens, not user accounts.
 - Telemetry is kept for 24 hours by default. It is a tool for incidents, not an archive.
-- Detection looks at error rate and p95 latency of incoming requests, with the same limits for every service. It does not learn what is normal for yours.
+- Detection looks at error rate and p95 latency of incoming requests, and at services that stop reporting. The limits are [settings](docs/runbook.md#detection-limits). It does not learn what is normal for your service.
 - There are no notifications. You see an incident when you look.
 - The evidence-only report was scored on this demo's own failures, 6 of 6 correct. That shows the pipeline works on known cases, not that it will find the cause of any outage. The AI report has not been scored yet.
 

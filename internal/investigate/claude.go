@@ -45,7 +45,8 @@ How to read the bundle:
 - incident: the service, state and the first/last unhealthy 30-second windows.
 - rules: what counts as unhealthy (error rate above max_error_rate, or p95 above max_p95_ms).
 - baseline / windows: per-window request counts, error rates (fractions: 0.827 means 82.7%) and p95 latency in ms, before and during the incident.
-- causes: every failing or slow request of the service, grouped by where it went wrong. where=dependency means the request's call to that dependency failed or took most of its time; where=self means the service's own work did. share is the fraction of that kind of request. instrumented=false means the dependency sends no telemetry, so nothing inside it is visible.
+- causes: every failing or slow request of the service, grouped by where it went wrong. where=dependency means the request's call to that dependency failed or took most of its time; where=self means the service's own work did. share is the fraction of that kind of request. instrumented=false means the dependency sends no telemetry, so nothing inside it is visible. broken is how many of those requests have spans missing from their trace: with where=self, a failing call may be hidden there.
+- silence: present when the incident is that the service stopped reporting. calls_since and failed_since are other services' calls to it afterwards. Failing calls suggest it is down or unreachable; succeeding ones suggest only its telemetry stopped; none means this bundle cannot tell.
 - logs: the most frequent warning/error messages, with counts.
 - dependencies / callers: who this service called and who called it during the incident.
 - related: overlapping incidents on services in the same traces, with how they are connected.
