@@ -10,7 +10,7 @@ import { Strip, StripKey } from '../components/Strip'
 import { count, ms, num, pct, when } from '../format'
 import { duration } from '../lib/incidents'
 import { rangeWords } from '../lib/range'
-import { headline, healthReason } from '../lib/status'
+import { headline, healthReason, type Headline as Words } from '../lib/status'
 import { rows, settled, strip } from '../lib/strip'
 import { href } from '../router'
 
@@ -36,7 +36,7 @@ export function Overview({ minutes, setMinutes, active }: {
         const others = d.services.filter((s) => !s.instrumented)
         return (
           <>
-            <Headline services={d.services} incidents={incidents}>
+            <Headline services={d.services} active={active}>
               <Freshness state={services} />
               <RangeSelect value={minutes} onChange={setMinutes} />
             </Headline>
@@ -68,8 +68,11 @@ export function Overview({ minutes, setMinutes, active }: {
   )
 }
 
-function Headline({ services, incidents, children }: { services: ServiceSummary[]; incidents: Incident[]; children: ReactNode }) {
-  const h = headline(services, incidents)
+function Headline({ services, active, children }: { services: ServiceSummary[]; active: PollState<IncidentsResponse>; children: ReactNode }) {
+  // Never say "healthy" before knowing whether an incident is open.
+  const h: Words = active.data
+    ? headline(services, active.data.incidents)
+    : { tone: 'muted', title: active.error ? 'Could not check for incidents' : 'Checking…', detail: active.error?.message }
   return (
     <header className="page-header headline">
       <div aria-live="polite">
