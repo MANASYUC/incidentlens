@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -252,7 +253,7 @@ func TestExceptionsAreKept(t *testing.T) {
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp), sdktrace.WithResource(res))
 	_, sp := tp.Tracer("test").Start(context.Background(), "GET /orders", trace.WithSpanKind(trace.SpanKindServer))
 	sp.AddEvent("cache miss") // an ordinary event is not an exception
-	sp.RecordError(&http.ProtocolError{ErrorString: "bad gateway"}, trace.WithStackTrace(true))
+	sp.RecordError(&net.AddrError{Err: "bad gateway"}, trace.WithStackTrace(true))
 	sp.SetStatus(codes.Error, "upstream answered with nonsense")
 	sp.End()
 	if err := tp.Shutdown(context.Background()); err != nil {
@@ -267,7 +268,7 @@ func TestExceptionsAreKept(t *testing.T) {
 		t.Fatalf("exceptions = %+v, want 1", got.Exceptions)
 	}
 	x := got.Exceptions[0]
-	if x.Type != "*http.ProtocolError" || x.Message != "bad gateway" || x.Time.IsZero() {
+	if x.Type != "*net.AddrError" || x.Message != "bad gateway" || x.Time.IsZero() {
 		t.Errorf("exception = %+v", x)
 	}
 	if !strings.Contains(x.Stacktrace, "TestExceptionsAreKept") {

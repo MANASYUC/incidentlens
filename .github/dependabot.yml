@@ -1,0 +1,39 @@
+# Once a week, one pull request per kind of dependency. A new version waits
+# seven days first, because bad releases are usually found within that time.
+# Security updates do not wait.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups:
+      go: {patterns: ["*"]}
+  - package-ecosystem: npm
+    directory: /web
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups:
+      web: {patterns: ["*"]}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups:
+      actions: {patterns: ["*"]}
+  - package-ecosystem: docker
+    directories: [/, /deploy]
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups:
+      images: {patterns: ["*"]}
+  - package-ecosystem: docker-compose
+    directories: [/, /deploy, /examples/otel-collector]
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups:
+      images: {patterns: ["*"]}
+    ignore:
+      # A new major version of PostgreSQL cannot read the old one's files.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

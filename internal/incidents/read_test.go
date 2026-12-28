@@ -2,6 +2,7 @@ package incidents
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -65,7 +66,7 @@ func TestStoreGetLinksRelatedIncidentsBySharedTraces(t *testing.T) {
 	if len(d.Events) != 1 || d.Events[0].EvidenceID != "metric:checkout@2026-12-22T12:00:00Z" {
 		t.Errorf("events = %+v", d.Events)
 	}
-	if _, err := s.Get(ctx, 9999); err != ErrNotFound {
+	if _, err := s.Get(ctx, 9999); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing incident err = %v, want ErrNotFound", err)
 	}
 	active, err := s.List(ctx, "active", 50)

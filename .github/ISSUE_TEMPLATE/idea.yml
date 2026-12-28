@@ -1,0 +1,19 @@
+name: Idea
+description: Something it should do, or do differently
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What were you trying to do?
+      description: The situation matters more than the solution. A real outage where it did not help is the best example.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would have helped?
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today instead?

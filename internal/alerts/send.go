@@ -46,7 +46,7 @@ func send(ctx context.Context, t Target, m Message) *sendError {
 	if res.StatusCode >= 200 && res.StatusCode < 300 {
 		return nil
 	}
-	e := &sendError{msg: fmt.Sprintf("%s answered HTTP %d%s", t.Host, res.StatusCode, reason(t.Kind, body))}
+	e := &sendError{msg: fmt.Sprintf("it answered HTTP %d%s", res.StatusCode, reason(t.Kind, body))}
 	switch c := res.StatusCode; {
 	case c == http.StatusTooManyRequests:
 		if s, err := strconv.ParseFloat(res.Header.Get("Retry-After"), 64); err == nil && s > 0 {

@@ -46,6 +46,7 @@ func WriteBatch(ctx context.Context, tx pgx.Tx, b *telemetry.Batch) (WriteResult
 		return res, fmt.Errorf("services: %w", err)
 	}
 
+	stored := map[string]bool{} // evidence IDs of what this batch added
 	if n := len(b.Spans); n > 0 {
 		var (
 			traceIDs, spanIDs, parents, ops, kinds, statuses, peers = make([]string, n), make([]string, n), make([]*string, n), make([]string, n), make([]string, n), make([]string, n), make([]*string, n)
@@ -68,18 +69,17 @@ func WriteBatch(ctx context.Context, tx pgx.Tx, b *telemetry.Batch) (WriteResult
 			attrs[i] = jsonOrNil(sp.Attributes)
 		}
 		// unnest turns parallel arrays into rows: one round trip for the batch.
-		tag, err := tx.Exec(ctx, `
+		res.SpansInserted, err = insert(ctx, tx, stored, `
 			INSERT INTO spans (trace_id, span_id, parent_span_id, service_id, operation, kind,
 			                   start_time, end_time, status, http_status, peer_service, attributes, version, status_message)
 			SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::int[], $5::text[], $6::text[],
 			                     $7::timestamptz[], $8::timestamptz[], $9::text[], $10::int[], $11::text[], $12::jsonb[],
 			                     $13::text[], $14::text[])
-			ON CONFLICT (trace_id, span_id) DO NOTHING`,
+			ON CONFLICT (trace_id, span_id) DO NOTHING RETURNING 'span:' || trace_id || ':' || span_id`,
 			traceIDs, spanIDs, parents, svc, ops, kinds, starts, ends, statuses, httpStatus, peers, attrs, versions, messages)
 		if err != nil {
 			return res, fmt.Errorf("spans: %w", err)
 		}
-		res.SpansInserted = tag.RowsAffected()
 	}
 
 	if n := len(b.Logs); n > 0 {
@@ -96,19 +96,18 @@ func WriteBatch(ctx context.Context, tx pgx.Tx, b *telemetry.Batch) (WriteResult
 			traceIDs[i], spanIDs[i] = nullable(l.TraceID), nullable(l.SpanID)
 			attrs[i] = jsonOrNil(l.Attributes)
 		}
-		tag, err := tx.Exec(ctx, `
+		res.LogsInserted, err = insert(ctx, tx, stored, `
 			INSERT INTO logs (event_id, recorded_at, service_id, level, message, trace_id, span_id, attributes)
 			SELECT * FROM unnest($1::text[], $2::timestamptz[], $3::int[], $4::text[], $5::text[],
 			                     $6::text[], $7::text[], $8::jsonb[])
-			ON CONFLICT (event_id) DO NOTHING`,
+			ON CONFLICT (event_id) DO NOTHING RETURNING 'log:' || event_id`,
 			eventIDs, ts, svc, levels, msgs, traceIDs, spanIDs, attrs)
 		if err != nil {
 			return res, fmt.Errorf("logs: %w", err)
 		}
-		res.LogsInserted = tag.RowsAffected()
 	}
 
-	if err := writeExceptions(ctx, tx, b, ids); err != nil {
+	if err := writeExceptions(ctx, tx, b, ids, stored); err != nil {
 		return res, fmt.Errorf("exceptions: %w", err)
 	}
 	if err := markVersions(ctx, tx, b, ids); err != nil {
@@ -129,14 +128,33 @@ func peerKey(s telemetry.Span) string {
 	return telemetry.ServiceKey(s.PeerService, s.Environment)
 }
 
-// writeExceptions stores the errors recorded on spans and logs.
-func writeExceptions(ctx context.Context, tx pgx.Tx, b *telemetry.Batch, ids map[string]int32) error {
+// insert runs an INSERT that returns the evidence ID of each row it added,
+// and notes those in stored.
+func insert(ctx context.Context, tx pgx.Tx, stored map[string]bool, sql string, args ...any) (int64, error) {
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
+		return 0, err
+	}
+	var id string
+	tag, err := pgx.ForEachRow(rows, []any{&id}, func() error {
+		stored[id] = true
+		return nil
+	})
+	return tag.RowsAffected(), err
+}
+
+// writeExceptions stores the errors recorded on spans and logs that this
+// batch added. Whoever repeats the ID of a stored one cannot add to it.
+func writeExceptions(ctx context.Context, tx pgx.Tx, b *telemetry.Batch, ids map[string]int32, stored map[string]bool) error {
 	var sources, types, messages, stacks []string
 	var seqs []int16
 	var svcs []int32
 	var times []time.Time
 	var traceIDs, spanIDs []*string
 	add := func(source string, seq int, svc int32, at time.Time, traceID, spanID string, x telemetry.Exception) {
+		if !stored[source] {
+			return
+		}
 		if !x.Time.IsZero() {
 			at = x.Time
 		}

@@ -126,7 +126,7 @@ func (c *Claude) Investigate(ctx context.Context, e *Evidence) (Result, error) {
 	if err != nil {
 		return Result{}, apiError(err)
 	}
-	res := Result{InputTokens: int(resp.Usage.InputTokens), OutputTokens: int(resp.Usage.OutputTokens), Model: string(resp.Model)}
+	res := Result{InputTokens: int(resp.Usage.InputTokens), OutputTokens: int(resp.Usage.OutputTokens), Model: resp.Model}
 	switch resp.StopReason {
 	case anthropic.BetaStopReasonRefusal:
 		return res, fmt.Errorf("the model declined to answer (%s)", resp.StopDetails.Category)

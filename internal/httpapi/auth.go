@@ -288,6 +288,7 @@ func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setSession(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+	//nolint:gosec // Secure is set whenever the browser came over HTTPS
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: value, Path: "/", MaxAge: maxAge,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.auth.https(r)})
 }

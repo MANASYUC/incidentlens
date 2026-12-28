@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -38,7 +39,7 @@ func TestPanicBecomesA500(t *testing.T) {
 
 	// net/http uses this one to drop a connection on purpose.
 	defer func() {
-		if recover() != http.ErrAbortHandler {
+		if err, _ := recover().(error); !errors.Is(err, http.ErrAbortHandler) {
 			t.Error("swallowed http.ErrAbortHandler")
 		}
 	}()
@@ -67,6 +68,7 @@ func TestMetricsEndpoint(t *testing.T) {
 	get(h, "/v1/ingestion", "")
 	get(h, "/no/such/page-1", "viewer-token")
 	get(h, "/no/such/page-2", "viewer-token")
+	get(s.Observe("/otlp", http.NotFoundHandler()), "/v1/nothing", "")
 
 	if rec := get(h, "/metrics", ""); rec.Code != 401 {
 		t.Errorf("without a token: %d, want 401", rec.Code)
@@ -82,7 +84,7 @@ func TestMetricsEndpoint(t *testing.T) {
 		`incidentlens_http_requests_total{method="GET",route="/v1/ingestion",code="200"} 1`,
 		// Refused before it reached a route, and unknown pages: one series,
 		// or anyone could make as many as they like.
-		`incidentlens_http_requests_total{method="GET",route="other",code="404"} 2`,
+		`incidentlens_http_requests_total{method="GET",route="other",code="404"} 3`,
 		`incidentlens_http_request_duration_seconds_bucket{route="/healthz",le="+Inf"} 1`,
 		`incidentlens_http_request_duration_seconds_count{route="/healthz"} 1`,
 		`incidentlens_database_up 1`,

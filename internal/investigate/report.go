@@ -91,6 +91,7 @@ func Deterministic(e *Evidence) Report {
 			r.RecommendedChecks = append(r.RecommendedChecks, selfCheck(e, cs))
 		}
 		h.Reasoning = reasoning(e, cs, h.Confidence)
+		h.EvidenceIDs = dedupe(h.EvidenceIDs)
 		r.Hypotheses = append(r.Hypotheses, h)
 	}
 	for _, ri := range e.Related {
@@ -179,7 +180,7 @@ func summary(e *Evidence, r Report) string {
 		if blamed != svc {
 			subject = blamed
 		}
-		text += fmt.Sprintf(" %s began to run version %s %s.", subject, rel.Version, rel.when())
+		text += fmt.Sprintf(" %s began to run version %s, %s.", subject, rel.Version, rel.when())
 	}
 	return text
 }

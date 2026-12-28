@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -90,7 +91,9 @@ func (s *Server) Observe(prefix string, next http.Handler) http.Handler {
 		rec := &statusRecorder{ResponseWriter: w}
 		defer func() {
 			p := recover()
-			if p != nil && p != http.ErrAbortHandler {
+			// net/http's own way to drop a connection is not a fault.
+			err, _ := p.(error)
+			if p != nil && !errors.Is(err, http.ErrAbortHandler) {
 				s.logger.Error("panic while answering a request", "err", fmt.Sprint(p), "method", r.Method, "path", r.URL.Path,
 					"request_id", w.Header().Get("X-Request-ID"), "stack", string(debug.Stack()))
 				if rec.status == 0 {
@@ -102,7 +105,7 @@ func (s *Server) Observe(prefix string, next http.Handler) http.Handler {
 					p = http.ErrAbortHandler
 				}
 			}
-			s.metrics.record(requestKey{method(r), prefix + route(r), max(rec.status, 200)}, time.Since(start))
+			s.metrics.record(requestKey{method(r), route(prefix, r), max(rec.status, 200)}, time.Since(start))
 			if p != nil {
 				panic(p)
 			}
@@ -113,16 +116,16 @@ func (s *Server) Observe(prefix string, next http.Handler) http.Handler {
 
 // route is the pattern that matched, never the path itself: a caller could
 // otherwise make this process remember as many names as they like.
-func route(r *http.Request) string {
+func route(prefix string, r *http.Request) string {
 	if _, path, ok := strings.Cut(r.Pattern, " "); ok {
-		return path
+		return prefix + path
 	}
 	return "other"
 }
 
 func method(r *http.Request) string {
 	switch r.Method {
-	case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS":
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
 		return r.Method
 	}
 	return "other"
@@ -154,7 +157,7 @@ func (e *exposition) family(name, kind, help string) {
 // sample writes one line. labels alternate between names and values.
 func (e *exposition) sample(name string, value float64, labels ...string) {
 	e.WriteString(name)
-	for i := 0; i < len(labels); i += 2 {
+	for i := 0; i+1 < len(labels); i += 2 {
 		e.WriteString(map[bool]string{true: "{", false: ","}[i == 0])
 		// Go's quoting is the format's: \\, \" and \n.
 		fmt.Fprintf(e, "%s=%s", labels[i], labelValue(labels[i+1]))

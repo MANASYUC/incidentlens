@@ -96,7 +96,7 @@ func main() {
 		// Keep the synthetic table small: occasionally prune old rows.
 		if rand.IntN(200) == 0 {
 			go func() {
-				_, _ = pool.Exec(context.Background(), `DELETE FROM payments WHERE created_at < now() - interval '30 minutes'`)
+				_, _ = pool.Exec(context.WithoutCancel(ctx), `DELETE FROM payments WHERE created_at < now() - interval '30 minutes'`)
 			}()
 		}
 

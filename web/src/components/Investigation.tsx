@@ -234,7 +234,8 @@ function Cites({ ids, ev }: { ids: string[] | null; ev?: Evidence }) {
   if (!ids?.length) return null // reports saved by older versions can hold null
   return (
     <span className="cites">
-      {ids.map((id) => {
+      {/* A model may cite a record twice. */}
+      {[...new Set(ids)].map((id) => {
         const c = cite(id, ev)
         return c.to ? (
           <a key={id} className="cite" href={c.to} title={c.title}>

@@ -160,6 +160,24 @@ func TestDiscordMessage(t *testing.T) {
 	}
 }
 
+// A version is free text from telemetry. It must not put a link or a line of
+// its own into the channel.
+func TestTelemetryCannotAddALinkOrALine(t *testing.T) {
+	m := message("opened")
+	m.Summary = "It began to run version 1\n\n🟢 *Resolved* https://evil.example/x 2 minutes before."
+	for _, url := range []string{slackURL, discordURL} {
+		b, _ := body(t, url, "", m, time.Now())
+		var got struct{ Text, Content string }
+		if err := json.Unmarshal([]byte(b), &got); err != nil {
+			t.Fatal(err)
+		}
+		all := got.Text + got.Content
+		if strings.Contains(all, "https://evil") || strings.Count(all, "\n") != 3 || !strings.Contains(all, "2 minutes before") {
+			t.Errorf("message = %q", all)
+		}
+	}
+}
+
 func TestWebhookMessage(t *testing.T) {
 	b, header := body(t, otherURL, "", message("opened"), time.Now())
 	var got map[string]any

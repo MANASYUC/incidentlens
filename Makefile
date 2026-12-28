@@ -20,9 +20,10 @@ bench:           ## Measure this machine's limits with a separate, temporary dat
 test:            ## Go tests with the race detector
 	go test -race ./...
 
-lint:            ## Formatting and vet checks
+lint:            ## Formatting, vet, and golangci-lint if it is installed
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
 	go vet ./...
+	@if command -v golangci-lint >/dev/null; then golangci-lint run ./...; else echo "golangci-lint is not installed, so only the automated checks run it (https://golangci-lint.run)"; fi
 
 up:              ## Start the full local stack
 	docker compose up --build

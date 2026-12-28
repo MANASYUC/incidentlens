@@ -322,6 +322,10 @@ func TestSpecSaysWhoMayCall(t *testing.T) {
 			if code := ask(""); !open && code != 401 || code == 404 {
 				t.Errorf("%s without a token = %d", name, code)
 			}
+			sender := strings.Contains(op["description"].(string), "ingest token")
+			if code := ask("ingest-token"); !open && sender == (code == 401) {
+				t.Errorf("%s with the ingest token = %d, and the spec says %q", name, code, op["description"])
+			}
 			admin := strings.Contains(op["description"].(string), "admin token")
 			if code := ask("viewer-token"); admin != (code == 403) {
 				t.Errorf("%s with the viewer's token = %d, and the spec says %q", name, code, op["description"])

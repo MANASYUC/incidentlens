@@ -2,6 +2,8 @@ module github.com/MANASYUC/incidentlens
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/google/uuid v1.6.0

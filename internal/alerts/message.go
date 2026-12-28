@@ -115,7 +115,7 @@ func slackText(m Message) string {
 	clock := func(t time.Time) string {
 		return fmt.Sprintf("<!date^%d^{time}|%s UTC>", t.Unix(), t.UTC().Format("15:04"))
 	}
-	text := text(m, "*", strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace, clock)
+	text := text(m, "*", plain(strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")), clock)
 	if m.Link != "" {
 		text += "\n<" + m.Link + "|Open the incident>"
 	}
@@ -127,12 +127,21 @@ func discordText(m Message) string {
 		return testText
 	}
 	clock := func(t time.Time) string { return fmt.Sprintf("<t:%d:t>", t.Unix()) }
-	escape := strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`, "<", `\<`, ">", `\>`, "[", `\[`).Replace
+	escape := plain(strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`, "<", `\<`, ">", `\>`, "[", `\[`))
 	text := text(m, "**", escape, clock)
 	if m.Link != "" {
 		text += "\n<" + m.Link + ">" // the brackets keep Discord from adding a preview
 	}
 	return text
+}
+
+// plain returns the escaping for text that may come from telemetry. Such text
+// stays on its line, and an address in it does not become a link.
+func plain(marks *strings.Replacer) func(string) string {
+	return func(s string) string {
+		s = strings.Join(strings.Fields(s), " ")
+		return marks.Replace(strings.ReplaceAll(s, "://", ": //"))
+	}
 }
 
 // text lays a message out in lines: what happened, what was seen, and where

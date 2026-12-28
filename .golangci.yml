@@ -1,0 +1,36 @@
+# Run it with: golangci-lint run    (https://golangci-lint.run)
+version: "2"
+linters:
+  # On top of the standard set: errcheck, govet, ineffassign, staticcheck, unused.
+  enable:
+    - bodyclose # HTTP answers that are never closed
+    - errorlint # == on an error that may be wrapped
+    - gosec # security
+    - misspell
+    - nilerr # an error was found, and nil is returned
+    - noctx # requests that nothing can cancel
+    - rowserrcheck # database errors that nobody reads
+    - sqlclosecheck
+    - unconvert
+    - usestdlibvars
+  settings:
+    gosec:
+      excludes:
+        - G104 # unchecked errors: errcheck does this
+        - G115 # number conversions: sizes are checked where telemetry comes in
+  exclusions:
+    presets:
+      - std-error-handling # Close, Flush and printing
+    rules:
+      # Tests talk to servers that they started themselves.
+      - path: _test\.go
+        linters: [bodyclose, gosec, noctx, usestdlibvars]
+      - path: _test\.go
+        text: ST1013 # 404 is as clear as http.StatusNotFound
+      - path: internal/testdb/
+        text: G304 # it reads the migrations
+      # Chance in the demo is not a secret.
+      - path: (demo/|cmd/traffic-generator/)
+        text: G404
+formatters:
+  enable: [gofmt]

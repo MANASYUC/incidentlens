@@ -70,6 +70,19 @@ func failingCheckout(t *testing.T) *scene {
 	return s
 }
 
+// One request can be the example of the cause and of its error. Once is enough.
+func TestHypothesisCitesEachRecordOnce(t *testing.T) {
+	s := failingCheckout(t)
+	for i := range 25 {
+		s.exception(i, "a", "checkout", "PoolTimeout", "no connection", time.Duration(i)*time.Second)
+	}
+	_, r := s.report()
+	ids := slices.Sorted(slices.Values(r.Hypotheses[0].EvidenceIDs))
+	if len(ids) == 0 || len(slices.Compact(slices.Clone(ids))) != len(ids) {
+		t.Errorf("evidence = %q", ids)
+	}
+}
+
 func TestReportPointsAtAReleaseJustBefore(t *testing.T) {
 	s := failingCheckout(t)
 	s.version("checkout", "1.4.1", -3*time.Hour, -4*time.Minute)
@@ -88,12 +101,12 @@ func TestReportPointsAtAReleaseJustBefore(t *testing.T) {
 		t.Errorf("release = %+v", rel)
 	}
 	h := r.Hypotheses[0]
-	want := "checkout began to run version 1.4.2 4 minutes before the first bad window, in place of 1.4.1. 100% of its requests on 1.4.2 failed or were slow, against 0% on 1.4.1."
+	want := "checkout began to run version 1.4.2 in place of 1.4.1, 4 minutes before the first bad window. 100% of its requests on 1.4.2 failed or were slow, against 0% on 1.4.1."
 	if !strings.Contains(h.Description, want) || !slices.Contains(h.EvidenceIDs, rel.ID) {
 		t.Errorf("hypothesis = %+v", h)
 	}
 	// The summary is all an alert or the overview shows.
-	if want := " It began to run version 1.4.2 4 minutes before the first bad window."; !strings.HasSuffix(r.Summary, want) {
+	if want := " It began to run version 1.4.2, 4 minutes before the first bad window."; !strings.HasSuffix(r.Summary, want) {
 		t.Errorf("summary = %q, want it to end with %q", r.Summary, want)
 	}
 	if !strings.Contains(r.RecommendedChecks[0], "1.4.2") || !strings.Contains(r.RecommendedChecks[0], "does not prove") {

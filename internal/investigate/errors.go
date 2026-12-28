@@ -225,7 +225,7 @@ func explain(e *Evidence, h *Hypothesis, service string) {
 		h.EvidenceIDs = append(h.EvidenceIDs, g.ExampleID)
 	}
 	if r := releaseOf(e, service); r != nil {
-		h.Description += fmt.Sprintf(" %s began to run version %s %s, in place of %s.", service, r.Version, r.when(), r.Previous)
+		h.Description += fmt.Sprintf(" %s began to run version %s in place of %s, %s.", service, r.Version, r.Previous, r.when())
 		if r.Requests > 0 && r.PreviousRequests > 0 {
 			h.Description += fmt.Sprintf(" %s of its requests on %s failed or were slow, against %s on %s.",
 				incidents.Percent(share(r.Bad, r.Requests)), r.Version, incidents.Percent(share(r.PreviousBad, r.PreviousRequests)), r.Previous)

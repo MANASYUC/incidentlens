@@ -1,5 +1,8 @@
 # IncidentLens
 
+[![CI](https://github.com/MANASYUC/incidentlens/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MANASYUC/incidentlens/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/MANASYUC/incidentlens/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/MANASYUC/incidentlens/actions/workflows/codeql.yml)
+
 See what your services are doing, notice when one breaks, and get a report that shows its evidence.
 
 IncidentLens collects traces and logs from any app that speaks OpenTelemetry. It works out request rates, errors and
@@ -58,7 +61,7 @@ export OTEL_SERVICE_NAME=my-service
 export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0,deployment.environment.name=production
 ```
 
-Send traces and logs. Metrics are worked out from the traces, so there is no metrics endpoint. Calls between instrumented services appear on the
+Send traces and logs. Metrics are worked out from the traces, so IncidentLens does not take them. Calls between instrumented services appear on the
 map by themselves; for a database or third-party API set `peer.service`, `db.system` or `server.address` on the client span
 ([details](docs/decisions/0004-otlp-ingestion.md)). For gRPC, or many apps, put an OpenTelemetry Collector in between:
 [a working example with a Python app](examples/otel-collector).
@@ -76,7 +79,7 @@ Each run is one request to `claude-opus-5-6` (`AI_MODEL` changes it) and costs A
 - Two shared sign-in tokens, not user accounts.
 - Telemetry is kept for 24 hours by default. It is a tool for incidents, not an archive.
 - Detection looks at error rate and p95 latency of incoming requests, and at services that stop reporting. The limits are [settings](docs/runbook.md#detection-limits). It does not learn what is normal for your service.
-- It cannot tell you that it is down itself. Have something outside watch `/api/readyz`.
+- It cannot tell you that it is down itself. Have something outside watch `/api/readyz` or [its metrics](docs/runbook.md#watch-incidentlens-itself).
 - The evidence-only report was scored on this demo's own failures, 6 of 6 correct. That shows the pipeline works on known cases, not that it will find the cause of any outage. The AI report has not been scored yet.
 
 ## Develop
@@ -102,6 +105,6 @@ make evaluate                # score the reports against the demo failures' know
 | `deploy/`, `benchmarks/`, `examples/` | Release files, load test, Collector example |
 
 **Read next:** [architecture](docs/architecture.md), [API](docs/api.md), [design decisions](docs/decisions/),
-[runbook](docs/runbook.md), [benchmarks](benchmarks/README.md), [demo walkthrough](docs/demo.md).
+[runbook](docs/runbook.md), [changelog](CHANGELOG.md), [how to contribute](CONTRIBUTING.md), [security](SECURITY.md), [benchmarks](benchmarks/README.md), [demo walkthrough](docs/demo.md).
 
 Built as a 30-day capstone with Claude Code. The original plan is in [docs/project-scope.md](docs/project-scope.md).

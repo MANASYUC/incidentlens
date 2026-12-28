@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -89,8 +90,8 @@ func convertSpan(from origin, s *tracepb.Span) (telemetry.Span, error) {
 		Service:   from.service,
 		Operation: truncate(s.GetName(), 256),
 		Kind:      kind(s.GetKind()),
-		StartTime: time.Unix(0, int64(s.GetStartTimeUnixNano())).UTC(),
-		EndTime:   time.Unix(0, int64(s.GetEndTimeUnixNano())).UTC(),
+		StartTime: nanos(s.GetStartTimeUnixNano()),
+		EndTime:   nanos(s.GetEndTimeUnixNano()),
 		Status:    telemetry.StatusOK,
 
 		Version:     from.version,
@@ -111,7 +112,7 @@ func convertSpan(from origin, s *tracepb.Span) (telemetry.Span, error) {
 			continue
 		}
 		if x := exception(ev.GetAttributes()); x != nil {
-			x.Time = time.Unix(0, int64(ev.GetTimeUnixNano())).UTC()
+			x.Time = nanos(ev.GetTimeUnixNano())
 			sp.Exceptions = append(sp.Exceptions, *x)
 		}
 	}
@@ -192,7 +193,7 @@ func convertLog(from origin, r *logspb.LogRecord) (telemetry.Log, error) {
 		msg = "(empty)"
 	}
 	l := telemetry.Log{
-		Timestamp:   time.Unix(0, int64(ts)).UTC(),
+		Timestamp:   nanos(ts),
 		Service:     from.service,
 		Environment: from.environment,
 		Level:       level(r.GetSeverityNumber(), r.GetSeverityText()),
@@ -361,6 +362,12 @@ func valueString(v *common.AnyValue) string {
 		return "{" + strings.Join(parts, ",") + "}"
 	}
 	return ""
+}
+
+// nanos reads an OTLP timestamp. One beyond the year 2262 does not fit and
+// becomes that year, instead of wrapping around to 1677.
+func nanos(ns uint64) time.Time {
+	return time.Unix(0, int64(min(ns, math.MaxInt64))).UTC()
 }
 
 // truncate cuts s to at most n bytes, never inside a character.

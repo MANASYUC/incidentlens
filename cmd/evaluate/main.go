@@ -28,7 +28,7 @@ func run() error {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
 		// The local Compose stack's development database.
-		url = "postgres://incidentlens:incidentlens@localhost:5432/incidentlens?sslmode=disable"
+		url = "postgres://incidentlens:incidentlens@localhost:5432/incidentlens?sslmode=disable" //nolint:gosec // no secret: compose.yaml says the same
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/MANASYUC/incidentlens/security/advisories/new
+    about: Please report it privately, not in an issue.
+  - name: Runbook
+    url: https://github.com/MANASYUC/incidentlens/blob/main/docs/runbook.md
+    about: Installing, connecting apps, alerts, backups, and what to do when something is wrong.

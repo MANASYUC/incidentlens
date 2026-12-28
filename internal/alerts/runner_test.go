@@ -222,7 +222,7 @@ func TestGivesUpWhenItCannotWork(t *testing.T) {
 		}
 		f.exec(`UPDATE alert_targets SET after_event_id = (SELECT max(event_id) FROM incident_events)`)
 	}
-	try(func(w http.ResponseWriter, req *http.Request) { http.Error(w, "Cannot POST "+req.URL.Path, 404) }, "failed:1", "HTTP 404")
+	try(func(w http.ResponseWriter, req *http.Request) { http.Error(w, "Cannot POST "+req.URL.Path, 404) }, "failed:1", "it answered HTTP 404")
 	try(func(w http.ResponseWriter, req *http.Request) { http.Redirect(w, req, "/elsewhere", 302) }, "failed:1", "HTTP 302")
 	try(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }, fmt.Sprintf("failed:%d", maxAttempts), "HTTP 500")
 	a.Close()

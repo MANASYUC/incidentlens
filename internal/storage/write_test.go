@@ -75,6 +75,30 @@ func TestExceptionsAreStoredOnceAndReadWithTheTrace(t *testing.T) {
 	}
 }
 
+// Whoever may send telemetry must not be able to add an error to a request
+// or a log that is already stored.
+func TestExceptionsCannotBeAddedToStoredRecords(t *testing.T) {
+	s := New(testdb.New(t))
+	at := time.Now().UTC().Add(-time.Minute)
+	lg := telemetry.Log{EventID: "e1", Timestamp: at, Service: "checkout", Level: "info", Message: "paid"}
+	write(t, s, telemetry.Batch{Spans: []telemetry.Span{request(1, "checkout", "", "", at)}, Logs: []telemetry.Log{lg}})
+
+	forged := request(1, "other", "", "", at)
+	forged.Exceptions = []telemetry.Exception{{Type: "Forged"}}
+	lg.Exception = &telemetry.Exception{Type: "Forged"}
+	fresh := request(2, "other", "", "", at)
+	fresh.Exceptions = []telemetry.Exception{{Type: "Real"}}
+	write(t, s, telemetry.Batch{Spans: []telemetry.Span{forged, fresh}, Logs: []telemetry.Log{lg}})
+
+	rows, err := s.Pool().Query(t.Context(), `SELECT type FROM exceptions`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pgx.CollectRows(rows, pgx.RowTo[string]); err != nil || len(got) != 1 || got[0] != "Real" {
+		t.Errorf("stored exceptions = %v, %v, want only the one of the new span", got, err)
+	}
+}
+
 func TestEnvironmentsAreSeparateServices(t *testing.T) {
 	s := New(testdb.New(t))
 	ctx, at := context.Background(), time.Now().UTC().Add(-time.Minute)
