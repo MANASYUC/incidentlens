@@ -16,7 +16,7 @@ export type ServiceSummary = {
   active_incident_id: number | null
 }
 
-export type Health = 'healthy' | 'degraded' | 'no_data' | 'unknown'
+export type Health = 'healthy' | 'degraded' | 'low_traffic' | 'no_data' | 'unknown'
 
 
 export type Edge = {

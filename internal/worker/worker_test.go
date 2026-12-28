@@ -237,7 +237,8 @@ func TestMaintainOnceKeepsOnlyWhatIsInRetention(t *testing.T) {
 	q, store := queue.New(pool), storage.New(pool)
 	w := New(Config{}, q, store, quiet)
 	now := time.Now().UTC()
-	for name, age := range map[string]time.Duration{"old": 25 * time.Hour, "fresh": 23 * time.Hour} {
+	// Metric windows outlive raw telemetry, but not for ever.
+	for name, age := range map[string]time.Duration{"ancient": 15 * 24 * time.Hour, "old": 25 * time.Hour, "fresh": 23 * time.Hour} {
 		b := fixture(name, 10, now.Add(-age))
 		for i := range b.Spans {
 			b.Spans[i].TraceID = fmt.Sprintf("%032x", int(age.Hours())*1000+i)
@@ -251,7 +252,7 @@ func TestMaintainOnceKeepsOnlyWhatIsInRetention(t *testing.T) {
 		SELECT 'x', service_id, 'resolved', 'old incident', now() - interval '30 days', now() - interval '30 days',
 		       now() - interval '30 days', now() - interval '30 days', now() - interval '30 days' FROM services;
 		-- One finished job is past an hour old, the other is not.
-		UPDATE telemetry_jobs SET completed_at = now() - interval '2 hours' WHERE batch_id = 'old';
+		UPDATE telemetry_jobs SET completed_at = now() - interval '2 hours' WHERE batch_id IN ('ancient', 'old');
 		INSERT INTO telemetry_jobs (batch_id, item_count, state, created_at) VALUES
 		    ('failed-old', 1, 'failed', now() - interval '25 hours'),
 		    ('failed-fresh', 1, 'failed', now() - interval '1 hour');
@@ -270,8 +271,8 @@ func TestMaintainOnceKeepsOnlyWhatIsInRetention(t *testing.T) {
 			`SELECT count(*) FROM spans`: 10,
 			`SELECT count(*) FROM spans WHERE start_time < now() - interval '24 hours'`: 0,
 			`SELECT count(*) FROM logs`: 1,
-			`SELECT count(*) FROM metric_windows WHERE window_start < now() - interval '24 hours'`:      0,
-			`SELECT sum(request_count) FROM metric_windows`:                                             10,
+			`SELECT count(*) FROM metric_windows WHERE window_start < now() - interval '14 days'`:       0,
+			`SELECT sum(request_count) FROM metric_windows`:                                             20,
 			`SELECT count(*) FROM incidents`:                                                            1,
 			`SELECT count(*) FROM telemetry_jobs WHERE batch_id IN ('old', 'failed-old')`:               0,
 			`SELECT count(*) FROM telemetry_jobs WHERE batch_id IN ('fresh', 'failed-fresh')`:           2,

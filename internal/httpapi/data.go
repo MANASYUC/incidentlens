@@ -96,7 +96,10 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"from": from, "to": to, "services": out})
+	for i := range out {
+		out[i].MaxP95Ms = s.rules(out[i].Name).MaxP95Ms
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"from": from, "to": to, "services": out, "rules": s.rules("")})
 }
 
 func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {

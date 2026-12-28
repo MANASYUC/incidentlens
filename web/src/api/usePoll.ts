@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { poll } from '../lib/poll'
 
 export type PollState<T> = {
   data: T | undefined
@@ -31,30 +32,12 @@ export function usePoll<T>(
   })
 
   useEffect(() => {
-    let cancelled = false
-    let controller = new AbortController()
-    const run = () => {
-      controller.abort()
-      controller = new AbortController()
-      const signal = controller.signal
-      fetcherRef
-        .current(signal)
-        .then((data) => {
-          if (!cancelled) setSnap({ key, data, updatedAt: new Date(), settled: true })
-        })
-        .catch((e: unknown) => {
-          if (cancelled || signal.aborted) return
-          const error = e instanceof Error ? e : new Error(String(e))
-          setSnap((prev) => (prev.key === key ? { ...prev, error, settled: true } : { key, error, settled: true }))
-        })
-    }
-    run()
-    const id = intervalMs > 0 ? window.setInterval(run, intervalMs) : undefined
-    return () => {
-      cancelled = true
-      controller.abort()
-      if (id) window.clearInterval(id)
-    }
+    return poll({
+      fetch: (signal) => fetcherRef.current(signal),
+      intervalMs,
+      onData: (data) => setSnap({ key, data, updatedAt: new Date(), settled: true }),
+      onError: (error) => setSnap((prev) => (prev.key === key ? { ...prev, error, settled: true } : { key, error, settled: true })),
+    })
   }, [key, intervalMs, tick])
 
   const refresh = useCallback(() => setTick((t) => t + 1), [])

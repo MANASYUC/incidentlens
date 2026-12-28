@@ -108,6 +108,7 @@ func TestAccessMatrix(t *testing.T) {
 		// Actions: the body is invalid on purpose, so 400 means "allowed in".
 		{"POST", "/v1/demo/scenarios", "{", [7]int{u, u, u, f, f, 400, 400}},
 		{"POST", "/v1/incidents/0/investigations", "", [7]int{u, u, u, f, f, 400, 400}},
+		{"POST", "/v1/incidents/0/close", "", [7]int{u, u, u, f, f, 400, 400}},
 		// Only the ingest token may send telemetry.
 		{"POST", "/v1/telemetry/batches", "{", [7]int{u, u, 400, u, u, u, u}},
 	} {

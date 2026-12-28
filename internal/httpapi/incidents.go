@@ -11,12 +11,16 @@ import (
 	"github.com/MANASYUC/incidentlens/internal/incidents"
 	"github.com/MANASYUC/incidentlens/internal/investigate"
 	"github.com/MANASYUC/incidentlens/internal/scenarios"
+	"github.com/MANASYUC/incidentlens/internal/storage"
 )
 
 func (s *Server) registerIncidents(mux *http.ServeMux) {
 	if s.deps.Incidents != nil {
 		mux.HandleFunc("GET /v1/incidents", s.handleIncidents)
 		mux.HandleFunc("GET /v1/incidents/{id}", s.handleIncident)
+		if s.auth.AdminToken != "" {
+			mux.Handle("POST /v1/incidents/{id}/close", s.auth.requireAdmin(s.handleCloseIncident))
+		}
 	}
 	if s.deps.Evidence != nil {
 		mux.HandleFunc("GET /v1/incidents/{id}/report", s.handleReport)
@@ -57,7 +61,27 @@ func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"incidents": out})
+	writeJSON(w, http.StatusOK, map[string]any{"incidents": out, "rules": s.rules("")})
+}
+
+// RulesResponse are the detector's limits, as they apply to one service.
+type RulesResponse struct {
+	MaxErrorRate  float64 `json:"max_error_rate"`
+	MaxP95Ms      float64 `json:"max_p95_ms"`
+	MinRequests   int     `json:"min_requests"`
+	MinBad        int     `json:"min_bad"`
+	OpenAfter     int     `json:"open_after"`
+	ResolveAfter  int     `json:"resolve_after"`
+	WindowSeconds int     `json:"window_seconds"`
+}
+
+func (s *Server) rules(service string) RulesResponse {
+	r := s.deps.Rules
+	if r.OpenAfter == 0 {
+		r = incidents.DefaultRules()
+	}
+	r = r.For(service)
+	return RulesResponse{r.MaxErrorRate, r.MaxP95Ms, r.MinRequests, r.MinBad, r.OpenAfter, r.ResolveAfter, int(storage.WindowSize.Seconds())}
 }
 
 func incidentID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -70,18 +94,32 @@ func incidentID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 }
 
 // ReportResponse is GET /v1/incidents/{id}/report: the deterministic report
-// and the evidence it was computed from, recomputed on every request.
+// and the evidence it was computed from. It is recomputed on every request
+// until the incident has ended, and read from storage after that.
 type ReportResponse struct {
 	Kind     string                `json:"kind"`
 	Report   investigate.Report    `json:"report"`
 	Evidence *investigate.Evidence `json:"evidence"`
 	Problems []investigate.Problem `json:"problems"`
+	// SavedAt is when a saved report was written; null for a live one.
+	SavedAt *time.Time `json:"saved_at"`
 }
 
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	id, ok := incidentID(w, r)
 	if !ok {
 		return
+	}
+	if s.deps.Reports != nil {
+		saved, err := s.deps.Reports.Saved(r.Context(), id)
+		if err != nil {
+			s.internalError(w, err)
+			return
+		}
+		if saved != nil {
+			writeReport(w, saved.Report, saved.Evidence, &saved.SavedAt)
+			return
+		}
 	}
 	e, err := s.deps.Evidence.Collect(r.Context(), id)
 	if errors.Is(err, incidents.ErrNotFound) {
@@ -92,12 +130,34 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	rep := investigate.Deterministic(e)
+	writeReport(w, investigate.Deterministic(e), e, nil)
+}
+
+func writeReport(w http.ResponseWriter, rep investigate.Report, e *investigate.Evidence, savedAt *time.Time) {
 	problems := investigate.Validate(rep, e)
 	if problems == nil {
 		problems = []investigate.Problem{}
 	}
-	writeJSON(w, http.StatusOK, ReportResponse{Kind: "deterministic", Report: rep, Evidence: e, Problems: problems})
+	writeJSON(w, http.StatusOK, ReportResponse{Kind: "deterministic", Report: rep, Evidence: e, Problems: problems, SavedAt: savedAt})
+}
+
+// handleCloseIncident ends an active incident by hand.
+func (s *Server) handleCloseIncident(w http.ResponseWriter, r *http.Request) {
+	id, ok := incidentID(w, r)
+	if !ok {
+		return
+	}
+	switch err := s.deps.Incidents.Close(r.Context(), id); {
+	case errors.Is(err, incidents.ErrNotFound):
+		WriteError(w, http.StatusNotFound, "not_found", "incident not found")
+	case errors.Is(err, incidents.ErrNotActive):
+		WriteError(w, http.StatusConflict, "not_active", "this incident has already ended")
+	case err != nil:
+		s.internalError(w, err)
+	default:
+		s.logger.Info("incident closed by hand", "incident_id", id)
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (s *Server) handleIncident(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +174,10 @@ func (s *Server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, d)
+	writeJSON(w, http.StatusOK, struct {
+		*incidents.Detail
+		Rules RulesResponse `json:"rules"`
+	}{d, s.rules(d.Service)})
 }
 
 func (s *Server) handleDemoStatus(w http.ResponseWriter, r *http.Request) {

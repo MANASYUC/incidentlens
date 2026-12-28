@@ -55,12 +55,16 @@ func run(logger *slog.Logger) error {
 	var wg sync.WaitGroup
 	wg.Go(func() { w.Run(ctx) })
 	wg.Go(func() { w.Maintain(ctx, cfg.Retention) })
-	det := &incidents.Detector{Pool: pool, Rules: incidents.DefaultRules(), Environment: cfg.Environment, Logger: logger}
+	rules := incidents.DefaultRules().With(cfg.MaxErrorRate, cfg.MaxP95Ms, cfg.MaxP95ByService)
+	det := &incidents.Detector{Pool: pool, Rules: rules, Environment: cfg.Environment, Logger: logger}
 	wg.Go(func() { det.Run(ctx, cfg.DetectInterval) })
+	collector := investigate.NewCollector(pool, rules)
+	reports := &investigate.Reports{Pool: pool, Collector: collector, Logger: logger}
+	wg.Go(func() { reports.Run(ctx) })
 	if cfg.AIEnabled {
 		inv := &investigate.Runner{
 			Jobs:         investigate.NewJobs(pool),
-			Collector:    investigate.NewCollector(pool, incidents.DefaultRules()),
+			Collector:    collector,
 			Investigator: investigator(cfg),
 			Logger:       logger.With("component", "investigator"),
 		}

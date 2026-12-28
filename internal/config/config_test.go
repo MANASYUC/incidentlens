@@ -37,3 +37,31 @@ func TestProductionRefusesUnsafeSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestDetectionLimits(t *testing.T) {
+	c, err := Load()
+	if err != nil || c.MaxErrorRate != 0.05 || c.MaxP95Ms != 500 || len(c.MaxP95ByService) != 0 {
+		t.Fatalf("defaults = %+v, %v", c, err)
+	}
+	t.Setenv("DETECT_ERROR_PERCENT", "2.5")
+	t.Setenv("DETECT_P95_MS", "800")
+	t.Setenv("DETECT_P95_MS_BY_SERVICE", "reports=5000, uploads = 3000,")
+	c, err = Load()
+	if err != nil || c.MaxErrorRate != 0.025 || c.MaxP95Ms != 800 || c.MaxP95ByService["reports"] != 5000 || c.MaxP95ByService["uploads"] != 3000 {
+		t.Fatalf("settings = %+v, %v", c, err)
+	}
+	for key, bad := range map[string][]string{
+		"DETECT_ERROR_PERCENT":     {"5%", "0", "NaN", "200"},
+		"DETECT_P95_MS":            {"500ms", "-1"},
+		"DETECT_P95_MS_BY_SERVICE": {"reports", "=5", "reports=fast", "reports=0", "reports=NaN"},
+	} {
+		for _, v := range bad {
+			t.Run(key+"="+v, func(t *testing.T) {
+				t.Setenv(key, v)
+				if _, err := Load(); err == nil || !strings.Contains(err.Error(), key) {
+					t.Errorf("err = %v, want one that names %s", err, key)
+				}
+			})
+		}
+	}
+}

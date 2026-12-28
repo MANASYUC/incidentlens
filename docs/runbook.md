@@ -69,13 +69,25 @@ A worker that dies in the middle of a batch loses nothing: its claim runs out af
 
 | Data | Kept for |
 | --- | --- |
-| Traces, logs, 30-second metrics | `RETENTION`, 24 hours by default |
+| Traces and logs | `RETENTION`, 24 hours by default |
+| 30-second metrics | 14 days, or `RETENTION` if that is longer |
 | Finished ingestion jobs | 1 hour. A repeated batch is recognised that long |
 | Failed ingestion jobs | `RETENTION` |
-| Incidents, timelines, AI investigations with their evidence | Until you delete them |
+| Incidents, timelines, reports with their evidence | Until you delete them |
 
-After its telemetry expires an incident keeps its timeline, but the evidence-only report, which is
-computed from telemetry on request, becomes inconclusive. An AI investigation keeps the evidence it used.
+An incident's evidence-only report is saved two minutes after it ends, so it stays readable. Links in it to traces stop working once those expire.
+
+## Detection limits
+
+Set these in `deploy/.env` and run the `up` command again. They apply to the detector and to the reports.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `DETECT_ERROR_PERCENT` | 5 | A service failing more than this share of its requests is unhealthy |
+| `DETECT_P95_MS` | 500 | A service whose p95 latency is above this is unhealthy |
+| `DETECT_P95_MS_BY_SERVICE` | none | Another latency limit for services that are slow by design: `reports=5000,uploads=3000` |
+
+An incident on a service you retired or renamed never recovers by itself. Close it on its page, signed in as admin.
 
 ## Back up and restore
 

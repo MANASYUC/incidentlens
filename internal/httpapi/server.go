@@ -40,6 +40,10 @@ type Deps struct {
 	Incidents *incidents.Store
 	// Evidence serves an incident's evidence and deterministic report.
 	Evidence *investigate.Collector
+	// Reports serves the saved report of an incident that has ended.
+	Reports *investigate.Reports
+	// Rules are the detector's limits, so the dashboard can show them.
+	Rules incidents.Rules
 	// Investigations stores AI investigation jobs. AIModel is the model the
 	// worker will use; empty means AI investigation is off.
 	Investigations *investigate.Jobs

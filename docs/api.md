@@ -8,7 +8,7 @@ Base URL: `http://localhost:8080`. All responses are JSON. Every response carrie
 | --- | --- | --- |
 | `INGEST_TOKEN` | Send telemetry, nothing else | `Authorization: Bearer` |
 | `DASHBOARD_TOKEN` | Read everything under `/v1` | `Authorization: Bearer`, or a session |
-| `ADMIN_TOKEN` | Read, start AI investigations, control the demo | `Authorization: Bearer`, or a session |
+| `ADMIN_TOKEN` | Read, start AI investigations, close incidents, control the demo | `Authorization: Bearer`, or a session |
 
 Everything except `/healthz`, `/readyz` and `/v1/session` needs a credential by default.
 When `DASHBOARD_TOKEN` is unset (the local development stack) reads are open.
@@ -28,6 +28,7 @@ When `DASHBOARD_TOKEN` is unset (the local development stack) reads are open.
 | 404 | `not_found` | Unknown resource |
 | 413 | `too_large` | Batch over 4 MiB |
 | 422 | `invalid_batch` | Batch failed validation; `details` lists each problem |
+| 409 | `not_active` | The incident has already ended |
 | 429 | `too_many_attempts`, `ai_daily_limit` | 10 failed sign-ins in a minute from one address, or `AI_DAILY_LIMIT` reached |
 | 503 | `overloaded`, `unavailable` | Retry after `Retry-After` seconds |
 
@@ -50,13 +51,14 @@ When `DASHBOARD_TOKEN` is unset (the local development stack) reads are open.
 | GET | `/v1/ingestion` | Queue depth, oldest pending age, failed jobs, recent throughput |
 | GET | `/v1/services` | Per service: requests, errors, error rate, rps, p95 (from raw spans) |
 | GET | `/v1/services/graph` | Observed `from → to` edges with calls, errors, p95 and a sample trace |
-| GET | `/v1/metrics?service=` | 30-second windows: request/error counts, p50/p95 |
+| GET | `/v1/metrics?service=` | 30-second windows: request/error counts, p50/p95, and the detector's `verdict` (`healthy`, `unhealthy`, `insufficient`) with its reason |
 | GET | `/v1/traces?service=&status=error&min_duration_ms=` | Trace summaries, newest first |
 | GET | `/v1/traces/{traceId}` | All spans, correlated logs, and `missing_parents` |
 | GET | `/v1/logs?service=&level=&trace_id=&q=` | `level` is a minimum; `q` is a substring match |
 | GET | `/v1/incidents?status=active\|open\|recovering\|resolved&limit=` | Newest first |
-| GET | `/v1/incidents/{id}` | Incident plus `events` (timeline with the window each was judged on), `related` (incidents sharing traces) and `sample_traces` |
-| GET | `/v1/incidents/{id}/report` | Evidence-only investigation: `report` (summary, observed impact, possible causes with confidence and cited evidence IDs, checks, limitations), the `evidence` bundle it was computed from, and `problems` from citation validation. Recomputed on each request |
+| GET | `/v1/incidents/{id}` | Incident plus `events` (timeline with the window each was judged on), `related` (incidents sharing traces), `sample_traces`, and the `rules` it was judged by. `kind` is `health` or `silence` |
+| POST | `/v1/incidents/{id}/close` | End an active incident by hand (admin token). 204, or 409 if it has already ended |
+| GET | `/v1/incidents/{id}/report` | Evidence-only investigation: `report` (summary, observed impact, possible causes with confidence and cited evidence IDs, checks, limitations), the `evidence` bundle it was computed from, and `problems` from citation validation. Recomputed on each request until the incident ends, then saved (`saved_at`) |
 | GET | `/v1/incidents/{id}/investigations` | AI investigations of an incident, newest first, plus `enabled` and `model` |
 | POST | `/v1/incidents/{id}/investigations` | Queue an AI investigation (admin token). 202 with the new job, 200 with the one already queued or running, 503 `ai_disabled` when no key is configured |
 | GET | `/v1/investigations/{id}` | One investigation: state, report, citation `problems` (fail it), number `warnings` (don't), model, tokens, duration, and the `evidence` bundle the model was given |
@@ -64,7 +66,7 @@ When `DASHBOARD_TOKEN` is unset (the local development stack) reads are open.
 | POST | `/v1/demo/scenarios` | `{"scenario": "payment_db_slowdown", "duration_seconds": 180}` (max 600). Admin. 201 with the run |
 | POST | `/v1/demo/reset` | Clears every fault and burst. Admin |
 
-`/v1/services` rows also carry `health` (`healthy`, `degraded`, `no_data`, `unknown`), `health_reason` and `active_incident_id`.
+`/v1/services` rows also carry `health` (`healthy`, `degraded`, `low_traffic`, `no_data`, `unknown`), `max_p95_ms` (its latency limit), `health_reason` and `active_incident_id`.
 
 ## Telemetry batch (v1)
 

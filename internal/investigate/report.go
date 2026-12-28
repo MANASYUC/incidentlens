@@ -44,6 +44,9 @@ type Hypothesis struct {
 // same output for the same evidence. It is the baseline any AI report has
 // to beat.
 func Deterministic(e *Evidence) Report {
+	if e.Silence != nil {
+		return silenceReport(e)
+	}
 	svc := e.Incident.Service
 	r := Report{Hypotheses: []Hypothesis{}, RecommendedChecks: []string{}, Limitations: append([]string{}, e.Gaps...)}
 	r.ObservedImpact = impact(e)
@@ -165,6 +168,10 @@ func summary(e *Evidence, r Report) string {
 	return h.Description
 }
 
+// maxBrokenShare is how many of the requests blamed on a service itself may
+// have spans missing before that blame stops being worth much.
+const maxBrokenShare = 0.2
+
 // confidence rates a cause by how much of the problem it explains, how
 // many requests back it, and whether the blamed component can be seen.
 func confidence(e *Evidence, cs Cause) string {
@@ -175,6 +182,9 @@ func confidence(e *Evidence, cs Cause) string {
 		c = High
 	case cs.Share >= 0.5:
 		c = Medium
+	}
+	if cs.Where == "self" && float64(cs.Broken) > maxBrokenShare*float64(cs.Count) {
+		return Low // the call that failed may be among the missing spans
 	}
 	if c == High && (e.Truncated || (cs.Where == "dependency" && !cs.Instrumented) || e.Baseline.Windows < 3) {
 		c = Medium
@@ -188,6 +198,8 @@ func reasoning(e *Evidence, cs Cause, c string) string {
 	switch {
 	case c == High:
 		s += " Nearly all the evidence points one way."
+	case cs.Where == "self" && float64(cs.Broken) > maxBrokenShare*float64(cs.Count):
+		s += fmt.Sprintf(" But %d of them have spans missing, so a failing call may be hidden.", cs.Broken)
 	case cs.Where == "dependency" && !cs.Instrumented:
 		s += " " + cs.Dependency + " is not instrumented, so the time or error inside it is seen only from outside."
 	case n < 20:

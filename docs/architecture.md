@@ -28,7 +28,7 @@ Follow one failed checkout through it:
 2. A worker claims the row for 30 seconds. If the worker dies, the claim runs out and another takes over.
 3. Spans, logs, the marks for metrics and "done" are committed together, so a batch is stored completely or not at all.
 4. A loop recomputes the 30-second windows that changed: requests, errors, p50 and p95 per service.
-5. 15 seconds after a window ends the detector judges it. Two unhealthy windows in a row open an incident, three healthy ones resolve it.
+5. 15 seconds after a window ends the detector judges it, and again if late requests change it. Two unhealthy windows in a row open an incident, three healthy ones resolve it.
 6. The incident page collects the evidence (windows, failing traces, log messages, related incidents) and says where the fault
    most likely is, with a link to each record. Optionally Claude writes a report from the same evidence, and every citation is checked.
 
@@ -108,7 +108,7 @@ flowchart LR
 - Queue design and guarantees: [ADR 0003](decisions/0003-postgres-queue.md).
 - The worker runs `WORKER_CONCURRENCY` goroutines, a loop that recomputes changed metric windows
   ([ADR 0010](decisions/0010-metrics-loop.md)), and housekeeping that fails exhausted jobs, deletes done jobs
-  after 1 hour and raw telemetry after `RETENTION` (24h).
+  after 1 hour, raw telemetry after `RETENTION` (24h) and metric windows after 14 days.
 - Endpoints: [api.md](api.md).
 
 ## Incident detection (Phase 5)
@@ -124,7 +124,8 @@ flowchart LR
     C --> R[(scenario_runs: ground truth)]
 ```
 
-- Rules, deduplication and lifecycle: [ADR 0005](decisions/0005-incident-detection.md).
+- Rules, deduplication and lifecycle: [ADR 0005](decisions/0005-incident-detection.md). Quiet services, requests that finish late and services that
+  go silent: [ADR 0011](decisions/0011-quiet-late-and-silent.md).
 - The detector runs every `DETECT_INTERVAL` (15 s) next to the ingestion workers.
 
 ## Investigation (Phase 6)
@@ -132,6 +133,8 @@ flowchart LR
 `internal/investigate` builds one evidence bundle per incident. Fixed rules turn it into the *evidence only* report
 ([ADR 0006](decisions/0006-evidence-reports.md)). The *AI* report sends the same bundle to Claude as a durable job, then
 rejects any answer that cites a record the bundle does not contain ([ADR 0007](decisions/0007-ai-investigation.md)).
+
+Two minutes after an incident ends, the worker saves its evidence-only report, because the telemetry behind it expires.
 
 ## Access and release (Phase 7)
 

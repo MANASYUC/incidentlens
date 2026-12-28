@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -131,27 +132,37 @@ func upsertServices(ctx context.Context, tx pgx.Tx, b *telemetry.Batch) (map[str
 	}
 	sort.Strings(names)
 
+	ids := make(map[string]int32, len(names))
+	lookup := func(names []string) error {
+		rows, err := tx.Query(ctx, `SELECT service_id, name FROM services WHERE name = ANY ($1)`, names)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id int32
+			var name string
+			if err := rows.Scan(&id, &name); err != nil {
+				return err
+			}
+			ids[name] = id
+		}
+		return rows.Err()
+	}
+	// Nearly always every name is known. Inserting them anyway would use up
+	// an ID per name per batch, even with ON CONFLICT DO NOTHING, and run the
+	// 32-bit sequence dry.
+	if err := lookup(names); err != nil || len(ids) == len(names) {
+		return ids, err
+	}
+	missing := slices.DeleteFunc(names, func(n string) bool { _, ok := ids[n]; return ok })
 	// DO NOTHING (not DO UPDATE) so that concurrent batches for the same
 	// service don't queue up behind one another's row lock on services.
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO services (name) SELECT unnest($1::text[])
-		ON CONFLICT (name) DO NOTHING`, names); err != nil {
+		ON CONFLICT (name) DO NOTHING`, missing); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT service_id, name FROM services WHERE name = ANY ($1)`, names)
-	if err != nil {
-		return nil, err
-	}
-	ids := make(map[string]int32, len(names))
-	for rows.Next() {
-		var id int32
-		var name string
-		if err := rows.Scan(&id, &name); err != nil {
-			return nil, err
-		}
-		ids[name] = id
-	}
-	return ids, rows.Err()
+	return ids, lookup(missing)
 }
 
 // markWindows records each (service, 30s window) that got a server span.
@@ -232,6 +243,7 @@ func (s *Store) RecomputeMetrics(ctx context.Context) (int64, error) {
 			            AND s.start_time >= w.window_start
 			            AND s.start_time <  w.window_start + interval '30 seconds'
 			GROUP BY w.service_id, w.window_start
+			ORDER BY w.service_id, w.window_start -- the detector locks rows in this order too
 			ON CONFLICT (service_id, window_start) DO UPDATE SET
 			    request_count = EXCLUDED.request_count,
 			    error_count   = EXCLUDED.error_count,
@@ -260,15 +272,22 @@ func jsonOrNil(m map[string]string) *string {
 	return &s
 }
 
-// Prune deletes raw telemetry and windows older than retention.
+// metricsRetention is the least time metric windows are kept. They are small
+// (about 3,000 rows per service and day), and the charts of an incident should
+// outlive the raw telemetry.
+const metricsRetention = 14 * 24 * time.Hour
+
+// Prune deletes raw telemetry older than retention, and old metric windows.
 func (s *Store) Prune(ctx context.Context, retention time.Duration) error {
-	secs := retention.Seconds()
-	for _, q := range []string{
-		`DELETE FROM spans WHERE start_time < now() - $1::float8 * interval '1 second'`,
-		`DELETE FROM logs WHERE recorded_at < now() - $1::float8 * interval '1 second'`,
-		`DELETE FROM metric_windows WHERE window_start < now() - $1::float8 * interval '1 second'`,
+	for _, q := range []struct {
+		sql string
+		age time.Duration
+	}{
+		{`DELETE FROM spans WHERE start_time < now() - $1::float8 * interval '1 second'`, retention},
+		{`DELETE FROM logs WHERE recorded_at < now() - $1::float8 * interval '1 second'`, retention},
+		{`DELETE FROM metric_windows WHERE window_start < now() - $1::float8 * interval '1 second'`, max(retention, metricsRetention)},
 	} {
-		if _, err := s.pool.Exec(ctx, q, secs); err != nil {
+		if _, err := s.pool.Exec(ctx, q.sql, q.age.Seconds()); err != nil {
 			return err
 		}
 	}

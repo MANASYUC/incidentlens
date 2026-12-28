@@ -41,6 +41,7 @@ type Evidence struct {
 	Baseline Baseline       `json:"baseline"`
 	Windows  []MetricWindow `json:"windows"`
 	// Problem is what made the windows unhealthy: "errors", "latency" or both.
+	// It is "silence" for a service that stopped reporting.
 	Problem []string `json:"problem"`
 
 	// Causes classifies every failing or slow request of the service in
@@ -49,6 +50,9 @@ type Evidence struct {
 	BadSpans int     `json:"bad_spans"`
 	// Truncated is true when more than MaxBadSpans requests qualified.
 	Truncated bool `json:"truncated"`
+
+	// Silence is set for an incident about a service that stopped reporting.
+	Silence *Silence `json:"silence,omitempty"`
 
 	Logs         []LogGroup        `json:"logs"`
 	Dependencies []Dependency      `json:"dependencies"`
@@ -96,10 +100,13 @@ type Cause struct {
 	Dependency string `json:"dependency,omitempty"`
 	// Instrumented is false when the dependency sends no telemetry of its
 	// own (a database, say), so nothing inside it can be seen.
-	Instrumented bool    `json:"instrumented"`
-	Operation    string  `json:"operation,omitempty"`
-	Count        int     `json:"count"`
-	Share        float64 `json:"share"` // of this Kind's requests
+	Instrumented bool   `json:"instrumented"`
+	Operation    string `json:"operation,omitempty"`
+	Count        int    `json:"count"`
+	// Broken counts the requests whose trace is missing spans, so a call they
+	// made may be hidden.
+	Broken int     `json:"broken,omitempty"`
+	Share  float64 `json:"share"` // of this Kind's requests
 	// MedianCallMs is the median duration of the blamed call (dependency
 	// causes) or of the request (self causes).
 	MedianCallMs float64       `json:"median_call_ms"`
@@ -118,6 +125,22 @@ type SpanExample struct {
 	HTTPStatus *int      `json:"http_status"`
 	// CallMs is the blamed call's duration, for dependency causes.
 	CallMs *float64 `json:"call_ms,omitempty"`
+}
+
+// Silence describes a service that stopped reporting, and what the services
+// that call it saw afterwards.
+type Silence struct {
+	// LastWindow is the last window with requests; RequestsPerSec the usual
+	// rate in the ten minutes up to it.
+	LastWindow     string    `json:"last_window"`
+	LastSeen       time.Time `json:"last_seen"`
+	RequestsPerSec float64   `json:"requests_per_second"`
+	// CallsSince and FailedSince count other services' calls to it after it
+	// went quiet. Callers names those services.
+	CallsSince  int           `json:"calls_since"`
+	FailedSince int           `json:"failed_since"`
+	Callers     []string      `json:"callers"`
+	Examples    []SpanExample `json:"examples"`
 }
 
 // LogGroup is one distinct warning or error message.
@@ -172,6 +195,14 @@ func (e *Evidence) IDs() map[string]bool {
 			if x.CallID != "" {
 				ids[x.CallID] = true
 			}
+		}
+	}
+	if s := e.Silence; s != nil {
+		if s.LastWindow != "" {
+			ids[s.LastWindow] = true
+		}
+		for _, x := range s.Examples {
+			ids[x.ID] = true
 		}
 	}
 	for _, l := range e.Logs {

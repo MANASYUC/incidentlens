@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -35,6 +36,12 @@ type Config struct {
 	Environment string
 	// DetectInterval is how often the incident detector evaluates services.
 	DetectInterval time.Duration
+	// Detection limits: the share of failed requests (0 to 1) and the p95
+	// latency above which a service is unhealthy, and a latency limit of
+	// their own for services that are slow by design.
+	MaxErrorRate    float64
+	MaxP95Ms        float64
+	MaxP95ByService map[string]float64
 	// Production makes ValidateAPI refuse to start with unsafe settings.
 	Production bool
 	// DashboardToken protects every read. Empty leaves reads open.
@@ -98,6 +105,17 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if cfg.DetectInterval, err = duration("DETECT_INTERVAL", cfg.DetectInterval); err != nil {
+		return Config{}, err
+	}
+	percent, err := number("DETECT_ERROR_PERCENT", 5, 0.1, 100)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.MaxErrorRate = percent / 100
+	if cfg.MaxP95Ms, err = number("DETECT_P95_MS", 500, 1, 3_600_000); err != nil {
+		return Config{}, err
+	}
+	if cfg.MaxP95ByService, err = limits("DETECT_P95_MS_BY_SERVICE"); err != nil {
 		return Config{}, err
 	}
 	if cfg.WorkerConcurrency, err = integer("WORKER_CONCURRENCY", cfg.WorkerConcurrency, 1, 64); err != nil {
@@ -178,6 +196,35 @@ func duration(key string, fallback time.Duration) (time.Duration, error) {
 		return 0, fmt.Errorf("%s: %w", key, err)
 	}
 	return d, nil
+}
+
+func number(key string, fallback, lo, hi float64) (float64, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback, nil
+	}
+	n, err := strconv.ParseFloat(v, 64)
+	if err != nil || !(n >= lo && n <= hi) {
+		return 0, fmt.Errorf("%s must be a number between %g and %g", key, lo, hi)
+	}
+	return n, nil
+}
+
+// limits parses "reports=5000,uploads=3000".
+func limits(key string) (map[string]float64, error) {
+	out := map[string]float64{}
+	for part := range strings.SplitSeq(os.Getenv(key), ",") {
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
+		name, value, ok := strings.Cut(part, "=")
+		n, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if name = strings.TrimSpace(name); !ok || name == "" || err != nil || !(n > 0) {
+			return nil, fmt.Errorf("%s must look like reports=5000,uploads=3000, got %q", key, part)
+		}
+		out[name] = n
+	}
+	return out, nil
 }
 
 func integer(key string, fallback, lo, hi int) (int, error) {
