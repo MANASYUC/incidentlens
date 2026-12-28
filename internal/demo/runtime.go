@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
@@ -35,15 +36,25 @@ type Runtime struct {
 	Tracer  trace.Tracer
 	Fault   *Fault
 
+	tracing  *versions
 	shutdown []func(context.Context) error
 	mux      *http.ServeMux
+}
+
+// Fail logs an error and records it on the active span, with a stack trace,
+// the way error-reporting middleware does.
+func (rt *Runtime) Fail(ctx context.Context, msg string, err error, args ...any) {
+	span := trace.SpanFromContext(ctx)
+	span.RecordError(err, trace.WithStackTrace(true))
+	span.SetStatus(codes.Error, err.Error())
+	rt.Logger.ErrorContext(ctx, msg, append(args, "err", err)...)
 }
 
 // Route registers an application handler. otelhttp wraps it so every
 // request gets a server span named after the route pattern and continues
 // the caller's trace from the incoming traceparent header.
 func (rt *Runtime) Route(pattern string, h http.HandlerFunc) {
-	rt.mux.Handle(pattern, otelhttp.NewHandler(h, pattern))
+	rt.mux.Handle(pattern, otelhttp.NewHandler(h, pattern, otelhttp.WithTracerProvider(rt.tracing)))
 }
 
 // Env reads an environment variable with a default.
@@ -62,9 +73,13 @@ func Setup(service string) *Runtime {
 	ctx := context.Background()
 	stdout := telemetry.TraceIDHandler{Handler: slog.NewJSONHandler(os.Stdout, nil)}
 	rt := &Runtime{Service: service, Fault: NewFault(), mux: http.NewServeMux()}
-	res := resource.NewSchemaless(attribute.String("service.name", service))
+	// The version and environment come from OTEL_RESOURCE_ATTRIBUTES.
+	res, err := resource.New(ctx, resource.WithFromEnv(), resource.WithAttributes(attribute.String("service.name", service)))
+	if err != nil {
+		slog.New(stdout).Warn("OTEL_RESOURCE_ATTRIBUTES", "err", err)
+	}
 
-	tpOpts := []sdktrace.TracerProviderOption{sdktrace.WithResource(res)}
+	var tpOpts []sdktrace.TracerProviderOption
 	var handler slog.Handler = stdout
 	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" {
 		// Both exporters read the endpoint and headers from the environment.
@@ -86,13 +101,12 @@ func Setup(service string) *Runtime {
 			slog.New(stdout).Error("log exporter", "err", err)
 		}
 	}
-	tp := sdktrace.NewTracerProvider(tpOpts...)
-	rt.shutdown = append([]func(context.Context) error{tp.Shutdown}, rt.shutdown...)
-	otel.SetTracerProvider(tp)
+	rt.setTracing(res, tpOpts...)
+	rt.shutdown = append([]func(context.Context) error{rt.tracing.Shutdown}, rt.shutdown...)
+	otel.SetTracerProvider(rt.tracing)
 	// W3C traceparent headers carry the trace ID from service to service.
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 
-	rt.Tracer = tp.Tracer("incidentlens/demo/" + service)
 	rt.Logger = slog.New(handler).With("service", service)
 	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == "" {
 		rt.Logger.Warn("OTEL_EXPORTER_OTLP_ENDPOINT not set; telemetry is logged locally only")

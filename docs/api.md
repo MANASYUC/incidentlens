@@ -50,10 +50,11 @@ When `DASHBOARD_TOKEN` is unset (the local development stack) reads are open.
 | POST | `/v1/telemetry/batches` | `Authorization: Bearer $INGEST_TOKEN`. Returns 202 `{batch_id, accepted_items, duplicate}` |
 | GET | `/v1/ingestion` | Queue depth, oldest pending age, failed jobs, recent throughput |
 | GET | `/v1/services` | Per service: requests, errors, error rate, rps, p95 (from raw spans) |
+| GET | `/v1/services/{service}/versions` | Which versions ran and when, the latest first |
 | GET | `/v1/services/graph` | Observed `from → to` edges with calls, errors, p95 and a sample trace |
 | GET | `/v1/metrics?service=` | 30-second windows: request/error counts, p50/p95, and the detector's `verdict` (`healthy`, `unhealthy`, `insufficient`) with its reason |
 | GET | `/v1/traces?service=&status=error&min_duration_ms=` | Trace summaries, newest first |
-| GET | `/v1/traces/{traceId}` | All spans, correlated logs, and `missing_parents` |
+| GET | `/v1/traces/{traceId}` | All spans, correlated logs, `exceptions` with their stack traces, and `missing_parents` |
 | GET | `/v1/logs?service=&level=&trace_id=&q=` | `level` is a minimum; `q` is a substring match |
 | GET | `/v1/incidents?status=active\|open\|recovering\|resolved&limit=` | Newest first |
 | GET | `/v1/incidents/{id}` | Incident plus `events` (timeline with the window each was judged on), `related` (incidents sharing traces), `sample_traces`, and the `rules` it was judged by. `kind` is `health` or `silence` |
@@ -66,7 +67,9 @@ When `DASHBOARD_TOKEN` is unset (the local development stack) reads are open.
 | POST | `/v1/demo/scenarios` | `{"scenario": "payment_db_slowdown", "duration_seconds": 180}` (max 600). Admin. 201 with the run |
 | POST | `/v1/demo/reset` | Clears every fault and burst. Admin |
 
-`/v1/services` rows also carry `health` (`healthy`, `degraded`, `low_traffic`, `no_data`, `unknown`), `max_p95_ms` (its latency limit), `health_reason` and `active_incident_id`.
+`/v1/services` rows also carry `health` (`healthy`, `degraded`, `low_traffic`, `no_data`, `unknown`), `max_p95_ms` (its latency limit), `health_reason`, `active_incident_id`, `environment`, `version` and `version_since`.
+
+A service outside production is named with its environment, as in `checkout@staging`, in every response and parameter.
 
 ## Telemetry batch (v1)
 
@@ -78,14 +81,17 @@ When `DASHBOARD_TOKEN` is unset (the local development stack) reads are open.
     "trace_id": "32 hex", "span_id": "16 hex", "parent_span_id": "16 hex",
     "service": "checkout", "operation": "POST /checkout", "kind": "server|client|internal",
     "start_time": "RFC 3339", "end_time": "RFC 3339", "status": "ok|error",
-    "http_status": 200, "peer_service": "payment", "attributes": {"k": "v"}
+    "http_status": 200, "peer_service": "payment", "attributes": {"k": "v"},
+    "status_message": "…", "version": "1.4.2", "environment": "staging",
+    "exceptions": [{"type": "TimeoutError", "message": "…", "stacktrace": "…", "time": "RFC 3339"}]
   }],
   "logs": [{
     "event_id": "unique", "timestamp": "RFC 3339", "service": "checkout",
-    "level": "debug|info|warn|error", "message": "…", "trace_id": "…", "span_id": "…"
+    "level": "debug|info|warn|error", "message": "…", "trace_id": "…", "span_id": "…",
+    "environment": "staging", "exception": {"type": "…", "message": "…", "stacktrace": "…"}
   }]
 }
 ```
 
-Limits: 2,000 items per batch, 32 attributes per item, 2,048-character strings.
+Limits: 2,000 items per batch, 32 attributes and 8 exceptions per item, 2,048-character strings, 8 KiB per stack trace.
 Unknown fields and text containing NUL (`\u0000`) are rejected.

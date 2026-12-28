@@ -2,10 +2,11 @@ import { Fragment, useState } from 'react'
 import { apiGet } from '../api/client'
 import type { Span, Trace } from '../api/types'
 import { usePoll } from '../api/usePoll'
+import { ErrorItem } from '../components/Errors'
 import { LogTable } from '../components/LogTable'
 import { Loadable, PageHeader } from '../components/Status'
-import { count, ms, when } from '../format'
-import { order, timeline } from '../lib/trace'
+import { count, ms, time, when } from '../format'
+import { errorsIn, order, timeline } from '../lib/trace'
 import { href, useRoute } from '../router'
 
 export function TraceDetail({ traceId }: { traceId: string }) {
@@ -29,6 +30,7 @@ export function TraceDetail({ traceId }: { traceId: string }) {
   const root = rows[0]?.span
   const sel = t.spans.find((s) => s.span_id === selected)
   const logs = sel ? t.logs.filter((l) => l.span_id === selected) : t.logs
+  const errors = errorsIn(t.exceptions, sel?.span_id)
   const failed = t.spans.filter((s) => s.status === 'error').length
   return (
     <>
@@ -84,6 +86,19 @@ export function TraceDetail({ traceId }: { traceId: string }) {
         {!sel && <p className="note">Select a row for its details and logs.</p>}
       </section>
       {sel && <SpanDetail s={sel} />}
+      {errors.length > 0 && (
+        <section className="panel">
+          <h2>{sel ? 'Errors from this span' : 'Errors in this trace'}</h2>
+          <ul className="errors">
+            {errors.map((e) => (
+              <ErrorItem key={e.id} e={e}>
+                , at {time(e.recorded_at)}
+                {!sel && e.span_id && <>. <button className="link" onClick={() => setSelected(e.span_id!)}>Show the span</button></>}
+              </ErrorItem>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="panel">
         <div className="panel-head">
           <h2>{sel ? 'Logs from this span' : 'Logs in this trace'}</h2>
@@ -103,8 +118,9 @@ function SpanDetail({ s }: { s: Span }) {
       <h2>{s.service} {s.operation}</h2>
       <dl className="kv">
         <dt>Doing</dt><dd>{KIND[s.kind]}{s.peer_service ? `, ${s.peer_service}` : ''}</dd>
-        <dt>Result</dt><dd className={s.status === 'error' ? 'bad' : ''}>{s.status === 'error' ? 'failed' : 'ok'}{s.http_status ? ` (HTTP ${s.http_status})` : ''}</dd>
+        <dt>Result</dt><dd className={s.status === 'error' ? 'bad' : ''}>{s.status === 'error' ? 'failed' : 'ok'}{s.http_status ? ` (HTTP ${s.http_status})` : ''}{s.status_message ? `: ${s.status_message}` : ''}</dd>
         <dt>Took</dt><dd>{ms(s.duration_ms)}</dd>
+        {s.version && <><dt>Version</dt><dd>{s.version}</dd></>}
         {Object.entries(s.attributes ?? {}).map(([k, v]) => (
           <Fragment key={k}><dt>{k}</dt><dd className="mono">{v}</dd></Fragment>
         ))}

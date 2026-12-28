@@ -21,6 +21,9 @@ const (
 	MaxItemsPerBatch = 2000
 	MaxStringLen     = 2048
 	MaxAttributes    = 32
+	MaxVersionLen    = 64
+	MaxExceptions    = 8        // per span
+	MaxStackLen      = 8 * 1024 // bytes of one stack trace
 )
 
 // Span kinds. Only "server" spans count as inbound requests in metrics.
@@ -60,6 +63,23 @@ type Span struct {
 	// The service map uses it together with parent/child links.
 	PeerService string            `json:"peer_service,omitempty"`
 	Attributes  map[string]string `json:"attributes,omitempty"`
+	// StatusMessage says why the span failed, when its author wrote that down.
+	StatusMessage string `json:"status_message,omitempty"`
+	// Exceptions are the errors the code recorded while the span ran.
+	Exceptions []Exception `json:"exceptions,omitempty"`
+	// Version and Environment say which build of the service this was, and
+	// where it ran: "1.4.2" and "staging". See ServiceKey.
+	Version     string `json:"version,omitempty"`
+	Environment string `json:"environment,omitempty"`
+}
+
+// Exception is one error that the code recorded. A type or a message is
+// required.
+type Exception struct {
+	Type       string    `json:"type,omitempty"`
+	Message    string    `json:"message,omitempty"`
+	Stacktrace string    `json:"stacktrace,omitempty"`
+	Time       time.Time `json:"time,omitzero"`
 }
 
 // Log is one structured application event.
@@ -72,6 +92,9 @@ type Log struct {
 	TraceID    string            `json:"trace_id,omitempty"`
 	SpanID     string            `json:"span_id,omitempty"`
 	Attributes map[string]string `json:"attributes,omitempty"`
+	// Exception is the error this log reports, if it reports one.
+	Exception   *Exception `json:"exception,omitempty"`
+	Environment string     `json:"environment,omitempty"`
 }
 
 var (
@@ -154,6 +177,21 @@ func (b *Batch) Validate() error {
 			add("spans[%d].http_status out of range", i)
 		}
 		checkAttrs(add, fmt.Sprintf("spans[%d]", i), s.Attributes)
+		if s.Environment != "" && !envRe.MatchString(s.Environment) {
+			add("spans[%d].environment is invalid", i)
+		}
+		if len(s.Version) > MaxVersionLen || hasNUL(s.Version) {
+			add("spans[%d].version is at most %d characters, without NUL", i, MaxVersionLen)
+		}
+		if len(s.StatusMessage) > MaxStringLen || hasNUL(s.StatusMessage) {
+			add("spans[%d].status_message is at most %d characters, without NUL", i, MaxStringLen)
+		}
+		if len(s.Exceptions) > MaxExceptions {
+			add("spans[%d] has %d exceptions, max is %d", i, len(s.Exceptions), MaxExceptions)
+		}
+		for _, x := range s.Exceptions {
+			checkException(add, fmt.Sprintf("spans[%d]", i), x)
+		}
 	}
 
 	for i, l := range b.Logs {
@@ -182,6 +220,12 @@ func (b *Batch) Validate() error {
 			add("logs[%d].span_id must be 16 lowercase hex characters", i)
 		}
 		checkAttrs(add, fmt.Sprintf("logs[%d]", i), l.Attributes)
+		if l.Environment != "" && !envRe.MatchString(l.Environment) {
+			add("logs[%d].environment is invalid", i)
+		}
+		if l.Exception != nil {
+			checkException(add, fmt.Sprintf("logs[%d]", i), *l.Exception)
+		}
 	}
 
 	if len(p) > 0 {
@@ -193,6 +237,17 @@ func (b *Batch) Validate() error {
 // hasNUL reports whether s contains U+0000, which PostgreSQL text and jsonb
 // cannot store. Rejecting it here gives the producer a 422, not a retryable 503.
 func hasNUL(s string) bool { return strings.ContainsRune(s, 0) }
+
+func checkException(add func(string, ...any), where string, x Exception) {
+	switch {
+	case x.Type == "" && x.Message == "":
+		add("%s has an exception that needs a type or a message", where)
+	case len(x.Type) > 256 || len(x.Message) > MaxStringLen || len(x.Stacktrace) > MaxStackLen:
+		add("%s has an exception that is too long: type up to 256, message up to %d, stacktrace up to %d characters", where, MaxStringLen, MaxStackLen)
+	case hasNUL(x.Type) || hasNUL(x.Message) || hasNUL(x.Stacktrace):
+		add("%s has an exception with a NUL character", where)
+	}
+}
 
 func checkAttrs(add func(string, ...any), where string, attrs map[string]string) {
 	if len(attrs) > MaxAttributes {

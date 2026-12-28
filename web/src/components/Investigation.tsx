@@ -4,6 +4,7 @@ import type { Evidence, Investigation as Inv, InvestigationsResponse, Problem, R
 import { usePoll } from '../api/usePoll'
 import { count, ms, time, when } from '../format'
 import { cite } from '../lib/report'
+import { ErrorItem } from './Errors'
 import { AdminPrompt } from './SignIn'
 
 // Investigation shows two reports on the same evidence: one computed by
@@ -150,6 +151,19 @@ function ReportView({ r, ev, problems, warnings = [] }: { r: Report; ev?: Eviden
               </li>
             ))}
           </ol>
+        </>
+      )}
+
+      {!!ev?.exceptions?.length && (
+        <>
+          <h3>What the code reported</h3>
+          <ul className="errors">
+            {ev.exceptions.map((e) => (
+              <ErrorItem key={e.example_id} e={e}>
+                , in {e.requests.toLocaleString()} of the failing or slow requests <Cites ids={[e.example_id]} ev={ev} />
+              </ErrorItem>
+            ))}
+          </ul>
         </>
       )}
 

@@ -94,6 +94,7 @@ func (s *Server) Routes() http.Handler {
 	if s.deps.Store != nil {
 		mux.HandleFunc("GET /v1/services", s.handleServices)
 		mux.HandleFunc("GET /v1/services/graph", s.handleGraph)
+		mux.HandleFunc("GET /v1/services/{service}/versions", s.handleVersions)
 		mux.HandleFunc("GET /v1/metrics", s.handleMetrics)
 		mux.HandleFunc("GET /v1/traces", s.handleTraces)
 		mux.HandleFunc("GET /v1/traces/{traceID}", s.handleTrace)

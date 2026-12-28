@@ -21,6 +21,7 @@ export function Connect() {
     `export OTEL_EXPORTER_OTLP_ENDPOINT=${endpoint}`,
     'export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf',
     ...(auth ? ['export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<INGEST_TOKEN>"'] : []),
+    'export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0,deployment.environment.name=production',
   ].join('\n')
   const local = ['localhost', '127.0.0.1'].includes(window.location.hostname)
   return (
@@ -32,6 +33,10 @@ export function Connect() {
         <p>Set these before starting it, with a name of its own for each service.</p>
         <Snippet text={env} />
         {auth && <p>Replace <code>&lt;INGEST_TOKEN&gt;</code> with the value from the server's <code>deploy/.env</code> file. It can send telemetry and nothing else.</p>}
+        <p>
+          Change the version with every release: when trouble starts right after one, the incident report says so and compares the two. Any environment other than
+          production, such as <code>staging</code>, is watched separately. Both are optional.
+        </p>
         {local && <p>If the app runs in a container on this machine, use <code>host.docker.internal</code> in place of <code>{window.location.hostname}</code>.</p>}
       </section>
       <section className="panel prose">
@@ -50,7 +55,7 @@ export function Connect() {
         <h2>What to expect</h2>
         <p>
           A service appears a few seconds after its first request. Health is judged from the requests it serves, so an app without traffic shows as
-          "Low traffic" or "No data". Error logs sent along with the traces show up in incident reports.
+          "Low traffic" or "No data". Exceptions the app records, with their stack traces, and error logs show up in its traces and in incident reports.
         </p>
       </section>
     </>

@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math/rand/v2"
 	"net/http"
 	"os"
@@ -21,6 +22,23 @@ type authorizeRequest struct {
 	ProductID   string `json:"product_id"`
 	AmountCents int    `json:"amount_cents"`
 }
+
+// ProviderError is a refusal from the (simulated) card processor.
+type ProviderError struct{ Status int }
+
+func (e *ProviderError) Error() string {
+	return fmt.Sprintf("card processor answered %d", e.Status)
+}
+
+// CurrencyError is the bug in the demo's bad release: it began to require a
+// currency that callers do not send.
+type CurrencyError struct{ AmountCents int }
+
+func (e *CurrencyError) Error() string {
+	return fmt.Sprintf("no currency given for an amount of %d", e.AmountCents)
+}
+
+func convert(req authorizeRequest) error { return &CurrencyError{AmountCents: req.AmountCents} }
 
 func main() {
 	rt := demo.Setup("payment")
@@ -42,7 +60,12 @@ func main() {
 
 		fault := rt.Fault.Current()
 		if fault.ErrorRate > 0 && rt.Fault.ShouldFail() {
-			rt.Logger.ErrorContext(ctx, "payment provider unavailable", "user_id", req.UserID)
+			if fault.Version != "" {
+				rt.Fail(ctx, "payment rejected", convert(req), "user_id", req.UserID)
+				demo.WriteError(w, http.StatusInternalServerError, "payment failed")
+				return
+			}
+			rt.Fail(ctx, "payment provider unavailable", &ProviderError{Status: http.StatusServiceUnavailable}, "user_id", req.UserID)
 			demo.WriteError(w, http.StatusServiceUnavailable, "payment provider unavailable")
 			return
 		}
@@ -65,7 +88,7 @@ func main() {
 				rt.Logger.WarnContext(ctx, "payment write abandoned: caller deadline exceeded", "payment_id", id.String())
 				return
 			}
-			rt.Logger.ErrorContext(ctx, "payment write failed", "err", err)
+			rt.Fail(ctx, "payment write failed", err)
 			demo.WriteError(w, http.StatusInternalServerError, "payment write failed")
 			return
 		}

@@ -20,6 +20,15 @@ func TestRulesForOneService(t *testing.T) {
 	}
 }
 
+func TestLimitsCoverEveryEnvironment(t *testing.T) {
+	r := DefaultRules().With(0.05, 500, map[string]float64{"reports": 5000, "uploads@staging": 9000})
+	for svc, want := range map[string]float64{"reports": 5000, "reports@staging": 5000, "uploads@staging": 9000, "uploads": 500} {
+		if got := r.For(svc).MaxP95Ms; got != want {
+			t.Errorf("limit for %s = %g, want %g", svc, got, want)
+		}
+	}
+}
+
 func TestClassify(t *testing.T) {
 	r := DefaultRules()
 	cases := []struct {

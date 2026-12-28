@@ -34,6 +34,10 @@ var GroundTruth = map[string]map[string]Expected{
 		"payment":  {Where: "self"},
 		"checkout": {Where: "dependency", Dependency: "payment"},
 	},
+	"bad_release": {
+		"payment":  {Where: "self"},
+		"checkout": {Where: "dependency", Dependency: "payment"},
+	},
 	"inventory_slowdown": {
 		"inventory": {Where: "self"},
 		"checkout":  {Where: "dependency", Dependency: "inventory"},

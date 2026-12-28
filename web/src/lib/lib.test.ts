@@ -26,7 +26,7 @@ describe('layers', () => {
 
 const span = (id: string, parent: string | null, start: string): Span => ({
   id, trace_id: 't', span_id: id, parent_span_id: parent, service: 's', operation: id, kind: 'server',
-  start_time: start, end_time: start, duration_ms: 1, status: 'ok', http_status: null, peer_service: null,
+  start_time: start, end_time: start, duration_ms: 1, status: 'ok', status_message: null, http_status: null, peer_service: null, version: null,
 })
 
 describe('order', () => {

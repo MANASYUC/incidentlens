@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ApiError, apiGet, apiSend } from '../api/client'
 import { useSession } from '../api/session'
-import type { IncidentDetail as Detail, IncidentEvent, MetricWindow } from '../api/types'
+import type { IncidentDetail as Detail, IncidentEvent, MetricWindow, Version } from '../api/types'
 import { usePoll } from '../api/usePoll'
 import { StatusPill } from '../components/Health'
 import { Investigation } from '../components/Investigation'
@@ -95,6 +95,7 @@ function History({ d }: { d: Detail }) {
     [d.service, d.first_window, d.resolved_at],
     d.resolved_at ? 0 : 10000,
   )
+  const versions = usePoll((signal) => apiGet<{ versions: Version[] }>(`/v1/services/${encodeURIComponent(d.service)}/versions`, undefined, signal), [d.service], 0)
   const quiet = Date.parse(d.last_window) + WINDOW_MS
   // Unhealthy windows, or for a silent service the stretch without any.
   const shade = (windows: MetricWindow[]) => d.kind === 'silence'
@@ -113,7 +114,7 @@ function History({ d }: { d: Detail }) {
           ) : (
             <ServiceHistory service={d.service} windows={x.windows} from={Date.parse(range.from)} to={Date.parse(range.to)}
               limits={{ errorRate: d.rules.max_error_rate, p95: d.rules.max_p95_ms }}
-              shade={shade(x.windows)} />
+              versions={versions.data?.versions} shade={shade(x.windows)} />
           )
         }
       </Loadable>

@@ -1,8 +1,9 @@
 import { apiGet } from '../api/client'
-import type { Edge, IncidentsResponse, MetricWindow, ServicesResponse } from '../api/types'
+import type { Edge, IncidentsResponse, MetricWindow, ServicesResponse, Version } from '../api/types'
 import { usePoll } from '../api/usePoll'
 import { HealthBadge, StatusPill } from '../components/Health'
 import { ServiceHistory } from '../components/ServiceHistory'
+import { ServiceName } from '../components/ServiceName'
 import { Loadable, PageHeader, RangeSelect } from '../components/Status'
 import { ms, pct, when } from '../format'
 import { duration } from '../lib/incidents'
@@ -18,6 +19,8 @@ export function Service({ name, minutes, setMinutes }: { name: string; minutes: 
   const metrics = usePoll((signal) => apiGet<{ windows: MetricWindow[] }>('/v1/metrics', { minutes, service: name }, signal), [minutes, name])
   const graph = usePoll((signal) => apiGet<{ edges: Edge[] }>('/v1/services/graph', { minutes }, signal), [minutes], 15000)
   const incidents = usePoll((signal) => apiGet<IncidentsResponse>('/v1/incidents', { limit: 200 }, signal), [], 15000)
+
+  const versions = usePoll((signal) => apiGet<{ versions: Version[] }>(`/v1/services/${encodeURIComponent(name)}/versions`, undefined, signal), [name], 30000)
 
   const back = { to: href(''), label: 'Overview' }
   const s = services.data?.services.find((x) => x.name === name)
@@ -36,10 +39,10 @@ export function Service({ name, minutes, setMinutes }: { name: string; minutes: 
   return (
     <>
       <PageHeader
-        title={name}
+        title={<ServiceName name={name} />}
         back={back}
         state={metrics}
-        sub={s && <><HealthBadge health={s.health} incidentId={s.active_incident_id} /> {s.health !== 'healthy' && healthReason(s.health, s.health_reason)}</>}
+        sub={s && <><HealthBadge health={s.health} incidentId={s.active_incident_id} /> {s.health !== 'healthy' && healthReason(s.health, s.health_reason)}{s.version && <span className="muted"> Version {s.version}{s.version_since && `, running since ${when(s.version_since)}`}</span>}</>}
       >
         <RangeSelect value={minutes} onChange={setMinutes} />
       </PageHeader>
@@ -55,7 +58,7 @@ export function Service({ name, minutes, setMinutes }: { name: string; minutes: 
         </div>
         <Loadable state={metrics}>
           {(m) => (
-            <ServiceHistory service={name} windows={m.windows} {...shown}
+            <ServiceHistory service={name} windows={m.windows} {...shown} versions={versions.data?.versions}
               limits={{ errorRate: services.data?.rules.max_error_rate ?? 0.05, p95: s?.max_p95_ms ?? 500 }} />
           )}
         </Loadable>
@@ -83,6 +86,8 @@ export function Service({ name, minutes, setMinutes }: { name: string; minutes: 
         </section>
       )}
 
+      {versions.data && versions.data.versions.length > 0 && <Versions list={versions.data.versions} />}
+
       <section className="panel">
         <h2>Incidents</h2>
         {past.length === 0 ? (
@@ -103,6 +108,23 @@ export function Service({ name, minutes, setMinutes }: { name: string; minutes: 
   )
 }
 
+function Versions({ list }: { list: Version[] }) {
+  return (
+    <section className="panel">
+      <h2>Versions</h2>
+      <ul className="rows">
+        {list.slice(0, 8).map((v, i) => (
+          <li key={`${v.version} ${v.since}`}>
+            <strong>{v.version}</strong>
+            <span className="muted">since {when(v.since)}{i > 0 && `, last seen ${when(v.last_seen)}`}</span>
+          </li>
+        ))}
+      </ul>
+      {list.length > 1 && <p className="note">Lines in the charts above mark when a new version began to run.</p>}
+    </section>
+  )
+}
+
 function Peer({ name, self }: { name: string; self: string }) {
-  return name === self ? <>{name}</> : <a href={href(`services/${encodeURIComponent(name)}`)}>{name}</a>
+  return name === self ? <ServiceName name={name} /> : <a href={href(`services/${encodeURIComponent(name)}`)}><ServiceName name={name} /></a>
 }

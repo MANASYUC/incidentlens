@@ -25,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/MANASYUC/incidentlens/internal/telemetry"
 )
 
 // Rules are the detection thresholds. The defaults are starting points to
@@ -58,10 +60,15 @@ func (r Rules) With(maxErrorRate, maxP95Ms float64, maxP95ByService map[string]f
 	return r
 }
 
-// For returns the rules as they apply to one service.
+// For returns the rules as they apply to one service. A limit for "reports"
+// also covers "reports@staging", unless that has one of its own.
 func (r Rules) For(service string) Rules {
-	if v, ok := r.MaxP95ByService[service]; ok {
-		r.MaxP95Ms = v
+	name, _ := telemetry.SplitServiceKey(service)
+	for _, key := range []string{service, name} {
+		if v, ok := r.MaxP95ByService[key]; ok {
+			r.MaxP95Ms = v
+			break
+		}
 	}
 	return r
 }

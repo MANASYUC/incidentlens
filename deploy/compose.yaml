@@ -25,6 +25,7 @@ x-demo-env: &demo-env
   OTEL_EXPORTER_OTLP_ENDPOINT: http://api:4318
   OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer%20${INGEST_TOKEN}
   ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-}
+  OTEL_RESOURCE_ATTRIBUTES: service.version=1.0.0,deployment.environment.name=production
   DEMO_DATABASE_URL: postgres://demo:demo@demo-db:5432/demo?sslmode=disable
 
 services:

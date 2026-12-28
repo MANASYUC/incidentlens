@@ -102,6 +102,20 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"from": from, "to": to, "services": out, "rules": s.rules("")})
 }
 
+func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
+	svc := r.PathValue("service")
+	if !telemetry.ValidServiceKey(svc) {
+		WriteError(w, http.StatusBadRequest, "invalid_request", "invalid service name")
+		return
+	}
+	out, err := s.deps.Store.Versions(r.Context(), svc)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"service": svc, "versions": out})
+}
+
 func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 	from, to, ok := timeRange(w, r)
 	if !ok {
@@ -131,7 +145,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	svc := r.URL.Query().Get("service")
-	if svc != "" && !nameRe.MatchString(svc) {
+	if svc != "" && !telemetry.ValidServiceKey(svc) {
 		WriteError(w, http.StatusBadRequest, "invalid_request", "invalid service name")
 		return
 	}
@@ -150,7 +164,7 @@ func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	f := storage.TraceFilter{From: from, To: to, Service: q.Get("service"), ErrorsOnly: q.Get("status") == "error"}
-	if f.Service != "" && !nameRe.MatchString(f.Service) {
+	if f.Service != "" && !telemetry.ValidServiceKey(f.Service) {
 		WriteError(w, http.StatusBadRequest, "invalid_request", "invalid service name")
 		return
 	}
@@ -181,7 +195,6 @@ func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
 }
 
 var traceIDRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
-var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 
 func (s *Server) handleTrace(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("traceID")
@@ -210,7 +223,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	f := storage.LogFilter{From: from, To: to, Service: q.Get("service"), Level: q.Get("level"),
 		TraceID: q.Get("trace_id"), Query: q.Get("q")}
 	switch {
-	case f.Service != "" && !nameRe.MatchString(f.Service):
+	case f.Service != "" && !telemetry.ValidServiceKey(f.Service):
 		WriteError(w, http.StatusBadRequest, "invalid_request", "invalid service name")
 		return
 	case f.Level != "" && f.Level != "debug" && f.Level != "info" && f.Level != "warn" && f.Level != "error":

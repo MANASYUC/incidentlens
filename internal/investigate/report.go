@@ -57,6 +57,7 @@ func Deterministic(e *Evidence) Report {
 	for _, ri := range e.Related {
 		related[ri.Service] = ri
 	}
+	r.RecommendedChecks = append(r.RecommendedChecks, releaseChecks(e)...)
 	for _, cs := range e.Causes {
 		if cs.Share < 0.1 || len(r.Hypotheses) == 4 {
 			continue
@@ -73,15 +74,17 @@ func Deterministic(e *Evidence) Report {
 				h.Description += fmt.Sprintf(" %s has its own incident #%d over the same period.", cs.Dependency, ri.IncidentID)
 				h.EvidenceIDs = append(h.EvidenceIDs, ri.ID)
 			}
-			if lg := topLog(e); lg != nil && len(r.Hypotheses) == 0 {
+			explain(e, &h, cs.Dependency)
+			if lg := topLog(e); lg != nil && len(r.Hypotheses) == 0 && topError(e, cs.Dependency) == nil {
 				h.Description += fmt.Sprintf(" %s's most frequent %s log was %q (%d times).", svc, strings.ToLower(lg.Level), lg.Message, lg.Count)
 				h.EvidenceIDs = append(h.EvidenceIDs, lg.ExampleID)
 			}
-			r.RecommendedChecks = append(r.RecommendedChecks, dependencyCheck(cs, related))
+			r.RecommendedChecks = append(r.RecommendedChecks, dependencyCheck(e, cs, related))
 		default:
 			h.Description = fmt.Sprintf("%s's %s in its own work: %d of %d requests that %s (%s) did so without a failing or slow downstream call.",
 				svc, kindNoun(cs.Kind)+" "+starts(cs.Kind), cs.Count, total, what, pct)
-			if lg := topLog(e); lg != nil {
+			explain(e, &h, svc)
+			if lg := topLog(e); lg != nil && topError(e, svc) == nil {
 				h.Description += fmt.Sprintf(" Its most frequent %s log was %q (%d times).", strings.ToLower(lg.Level), lg.Message, lg.Count)
 				h.EvidenceIDs = append(h.EvidenceIDs, lg.ExampleID)
 			}
@@ -212,23 +215,38 @@ func reasoning(e *Evidence, cs Cause, c string) string {
 	return s
 }
 
-func dependencyCheck(cs Cause, related map[string]RelatedIncident) string {
+func dependencyCheck(e *Evidence, cs Cause, related map[string]RelatedIncident) string {
 	if ri, ok := related[cs.Dependency]; ok {
 		return fmt.Sprintf("Open incident #%d on %s and investigate it first; fixing it should clear this one.", ri.IncidentID, cs.Dependency)
 	}
 	if !cs.Instrumented {
 		return fmt.Sprintf("Check %s directly (%s): look at query duration, locks and connection usage, which IncidentLens cannot see.", cs.Dependency, cs.Operation)
 	}
+	if g := topError(e, cs.Dependency); g != nil {
+		return stackCheck(g)
+	}
 	return fmt.Sprintf("Check %s's health and recent changes; the %s calls to it are where requests %s.", cs.Dependency, cs.Operation, failVerb(cs.Kind))
+}
+
+func stackCheck(g *ErrorGroup) string {
+	return fmt.Sprintf("Read the stack trace of %q in %s, and check the code it points to.", g.Name(), g.Service)
 }
 
 func selfCheck(e *Evidence, cs Cause) string {
 	svc := e.Incident.Service
-	if lg := topLog(e); lg != nil {
-		return fmt.Sprintf("Read %s's %s logs around the incident, starting with %q, and check recent deploys or configuration changes to %s.",
-			svc, strings.ToLower(lg.Level), lg.Message, svc)
+	if g := topError(e, svc); g != nil {
+		return stackCheck(g)
 	}
-	return fmt.Sprintf("Profile %s's %s handler and check recent deploys or configuration changes to %s.", svc, cs.Operation, svc)
+	// A release would have been seen, had there been one.
+	changes := "recent configuration changes"
+	if e.Version == "" {
+		changes = "recent deploys or configuration changes"
+	}
+	if lg := topLog(e); lg != nil {
+		return fmt.Sprintf("Read %s's %s logs around the incident, starting with %q, and check %s to %s.",
+			svc, strings.ToLower(lg.Level), lg.Message, changes, svc)
+	}
+	return fmt.Sprintf("Profile %s's %s handler and check %s to %s.", svc, cs.Operation, changes, svc)
 }
 
 func causeIDs(cs Cause) []string {

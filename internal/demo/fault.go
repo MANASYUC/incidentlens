@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"regexp"
 	"sync"
 	"time"
 )
@@ -21,6 +22,8 @@ const (
 	maxBodyBytes = 4 << 10
 )
 
+var versionRe = regexp.MustCompile(`^\d{1,3}\.\d{1,3}\.\d{1,3}$`)
+
 // FaultSpec is the body of POST /admin/fault.
 type FaultSpec struct {
 	// DelayMS adds latency to the service's main handler.
@@ -29,6 +32,9 @@ type FaultSpec struct {
 	DBDelayMS int `json:"db_delay_ms,omitempty"`
 	// ErrorRate is the fraction (0..1) of requests that fail with 503.
 	ErrorRate float64 `json:"error_rate,omitempty"`
+	// Version makes the service report itself as this version, as if a new
+	// release had just been put out.
+	Version string `json:"version,omitempty"`
 	// TTLSeconds is how long the fault lasts. Default 300, max 900.
 	TTLSeconds int `json:"ttl_seconds,omitempty"`
 }
@@ -60,6 +66,8 @@ func (s FaultSpec) Validate() error {
 		return errors.New("db_delay_ms must be between 0 and 5000")
 	case s.ErrorRate < 0 || s.ErrorRate > 1:
 		return errors.New("error_rate must be between 0 and 1")
+	case s.Version != "" && !versionRe.MatchString(s.Version):
+		return errors.New("version must look like 1.2.3")
 	case s.TTLSeconds < 0 || time.Duration(s.TTLSeconds)*time.Second > MaxFaultTTL:
 		return errors.New("ttl_seconds must be between 0 and 900")
 	}
@@ -139,7 +147,7 @@ func (f *Fault) Handler(logger *slog.Logger) http.Handler {
 				WriteError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			logger.Warn("fault injected", "delay_ms", spec.DelayMS, "db_delay_ms", spec.DBDelayMS, "error_rate", spec.ErrorRate)
+			logger.Warn("fault injected", "delay_ms", spec.DelayMS, "db_delay_ms", spec.DBDelayMS, "error_rate", spec.ErrorRate, "version", spec.Version)
 			WriteJSON(w, http.StatusOK, f.Current())
 		case http.MethodDelete:
 			f.Clear()

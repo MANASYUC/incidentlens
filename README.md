@@ -13,6 +13,8 @@ trace and log behind each claim. Claude can write the investigation too, and any
 - **Takes standard telemetry.** OTLP over HTTP from any OpenTelemetry SDK or Collector. No special agent.
 - **Does not lose accepted data.** Batches go through a durable queue in PostgreSQL. Workers can be killed mid-batch and retries never double-count.
 - **Stays quiet.** It takes two bad 30-second windows and at least three failed or slow requests to open an incident, and three good windows to close it. A lasting problem stays one incident.
+- **Quotes the code.** Exceptions keep their type, message and stack trace, and reports group them by cause.
+- **Notices releases.** When a new version starts just before the trouble, the report says so and compares it with the old one. Staging is watched apart from production.
 - **Shows its work.** Reports say how confident they are, what they could not see, and link to the records they used.
 
 Measured on a 4-core machine: it stored 8,000 spans and logs a second without falling behind, and 95% could be queried within half a second. [How it was measured](benchmarks/README.md).
@@ -51,6 +53,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8088/otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<INGEST_TOKEN>"
 export OTEL_SERVICE_NAME=my-service
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0,deployment.environment.name=production
 ```
 
 Send traces and logs. Metrics are worked out from the traces, so there is no metrics endpoint. Calls between instrumented services appear on the

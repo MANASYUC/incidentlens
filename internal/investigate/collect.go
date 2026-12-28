@@ -17,12 +17,13 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 type Collector struct {
 	pool      *pgxpool.Pool
 	incidents *incidents.Store
-	rules     incidents.Rules
+	rules     incidents.Rules // as they apply to the incident's service
+	all       incidents.Rules
 }
 
 // NewCollector returns a Collector judging "slow" and "unhealthy" with rules.
 func NewCollector(pool *pgxpool.Pool, rules incidents.Rules) *Collector {
-	return &Collector{pool: pool, incidents: incidents.NewStore(pool), rules: rules}
+	return &Collector{pool: pool, incidents: incidents.NewStore(pool), rules: rules, all: rules}
 }
 
 // Collect builds the evidence bundle for one incident. It returns
@@ -33,7 +34,7 @@ func (c *Collector) Collect(ctx context.Context, incidentID int64) (*Evidence, e
 		return nil, err
 	}
 	inc := d.Incident
-	c = &Collector{pool: c.pool, incidents: c.incidents, rules: c.rules.For(inc.Service)}
+	c = &Collector{pool: c.pool, incidents: c.incidents, rules: c.rules.For(inc.Service), all: c.all}
 	e := &Evidence{
 		Incident: inc,
 		From:     inc.FirstWindow.Add(-storage.WindowSize),
@@ -42,13 +43,14 @@ func (c *Collector) Collect(ctx context.Context, incidentID int64) (*Evidence, e
 		Baseline: Baseline{IDs: []string{}},
 		Problem:  []string{}, Causes: []Cause{}, Logs: []LogGroup{}, Windows: []MetricWindow{},
 		Dependencies: []Dependency{}, Callers: []Dependency{}, Related: []RelatedIncident{}, Gaps: []string{},
+		Exceptions: []ErrorGroup{}, Releases: []Release{},
 	}
 	steps := []func(context.Context, *Evidence) error{
-		c.metrics, c.causes, c.logs, c.dependencies,
+		c.metrics, c.causes, c.exceptions, c.releases, c.logs, c.dependencies,
 	}
 	if inc.Kind == incidents.KindSilence {
 		e.To = silenceEnd(inc)
-		steps = []func(context.Context, *Evidence) error{c.silence, c.logs, c.dependencies}
+		steps = []func(context.Context, *Evidence) error{c.silence, c.exceptions, c.releases, c.logs, c.dependencies}
 	}
 	for _, step := range steps {
 		if err := step(ctx, e); err != nil {
@@ -307,9 +309,7 @@ func (c *Collector) logs(ctx context.Context, e *Evidence) error {
 			return err
 		}
 		g.ExampleID = storage.LogEvidenceID(eventID)
-		if r := []rune(g.Message); len(r) > MaxMessageRunes {
-			g.Message = string(r[:MaxMessageRunes]) + "…"
-		}
+		g.Message = cutRunes(g.Message, MaxMessageRunes)
 		e.Logs = append(e.Logs, g)
 	}
 	return rows.Err()
@@ -402,7 +402,10 @@ func (c *Collector) related(e *Evidence, rel []incidents.Related) {
 // gaps names what this bundle cannot show, so reports can say so.
 func gaps(e *Evidence) []string {
 	g := []string{
-		"IncidentLens collects requests, traces and logs only. CPU, memory, connection pools, queue depth and deploy history are not collected.",
+		"IncidentLens collects requests, traces, logs and errors only. CPU, memory, connection pools, queue depth and configuration changes are not collected.",
+	}
+	if e.Version == "" {
+		g = append(g, e.Incident.Service+" does not say which version it runs (service.version), so a release just before the incident cannot be seen or ruled out.")
 	}
 	if e.Silence != nil {
 		g = append(g, "Silence looks the same whether a service crashed, was stopped on purpose, or only lost its connection to IncidentLens.")

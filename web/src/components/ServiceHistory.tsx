@@ -1,22 +1,25 @@
 import { Suspense } from 'react'
-import type { MetricWindow } from '../api/types'
+import type { MetricWindow, Version } from '../api/types'
 import { ms, num, pct } from '../format'
+import { releases } from '../lib/service'
 import { rows, strip } from '../lib/strip'
 import { TimeChart } from './charts'
 import { Strip, StripKey } from './Strip'
 
 // ServiceHistory shows one service over time: the detector's verdicts on top
 // and, on the same time axis below, the numbers they were made from.
-export function ServiceHistory({ service, windows, from, to, limits, shade }: {
+export function ServiceHistory({ service, windows, from, to, limits, shade, versions = [] }: {
   service: string
   windows: MetricWindow[]
   from: number
   to: number
   limits: { errorRate: number; p95: number }
   shade?: { from: number; to: number }
+  versions?: Version[]
 }) {
   const series = [{ key: service, color: 'var(--accent)' }]
-  const common = { series, from, to, shade, sync: service }
+  const markers = releases(versions).filter((r) => r.at > from && r.at < to).map((r) => ({ at: r.at, label: r.version }))
+  const common = { series, from, to, shade, markers, sync: service }
   return (
     <div className="history">
       <div className="history-strip">

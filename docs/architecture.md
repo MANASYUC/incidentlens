@@ -127,12 +127,16 @@ flowchart LR
 - Rules, deduplication and lifecycle: [ADR 0005](decisions/0005-incident-detection.md). Quiet services, requests that finish late and services that
   go silent: [ADR 0011](decisions/0011-quiet-late-and-silent.md).
 - The detector runs every `DETECT_INTERVAL` (15 s) next to the ingestion workers.
+- The same service in another environment is a service of its own, `checkout@staging`, so staging never counts against production: [ADR 0012](decisions/0012-errors-versions-environments.md).
 
 ## Investigation (Phase 6)
 
 `internal/investigate` builds one evidence bundle per incident. Fixed rules turn it into the *evidence only* report
 ([ADR 0006](decisions/0006-evidence-reports.md)). The *AI* report sends the same bundle to Claude as a durable job, then
 rejects any answer that cites a record the bundle does not contain ([ADR 0007](decisions/0007-ai-investigation.md)).
+
+The bundle includes the errors the code reported and any version that began to run in the 30 minutes before the trouble
+([ADR 0012](decisions/0012-errors-versions-environments.md)).
 
 Two minutes after an incident ends, the worker saves its evidence-only report, because the telemetry behind it expires.
 

@@ -108,10 +108,10 @@ func main() {
 // fail maps a dependency error to a status: 504 for a deadline, 502 otherwise.
 func fail(rt *demo.Runtime, ctx context.Context, w http.ResponseWriter, dep string, err error) {
 	if errors.Is(err, context.DeadlineExceeded) {
-		rt.Logger.ErrorContext(ctx, dep+" call timed out", "err", err)
+		rt.Fail(ctx, dep+" call timed out", err)
 		demo.WriteError(w, http.StatusGatewayTimeout, dep+" timed out")
 		return
 	}
-	rt.Logger.ErrorContext(ctx, dep+" call failed", "err", err)
+	rt.Fail(ctx, dep+" call failed", err)
 	demo.WriteError(w, http.StatusBadGateway, dep+" unavailable")
 }

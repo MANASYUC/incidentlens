@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/MANASYUC/incidentlens/internal/queue"
 	"github.com/MANASYUC/incidentlens/internal/storage"
 	"github.com/MANASYUC/incidentlens/internal/telemetry"
@@ -223,5 +225,40 @@ func TestIngestPushesBackWhenTheQueueIsFull(t *testing.T) {
 	}
 	if rec := send("c"); rec.Code != http.StatusAccepted {
 		t.Errorf("after draining one = %d, want 202", rec.Code)
+	}
+}
+
+func TestEnvironmentsAndVersionsInTheAPI(t *testing.T) {
+	pool := testdb.New(t)
+	store := storage.New(pool)
+	h := NewServer(pool, slog.New(slog.NewTextHandler(io.Discard, nil)), "test").WithDeps(Deps{Store: store, Queue: queue.New(pool)}).Routes()
+	at := time.Now().UTC().Add(-time.Minute)
+	b := telemetry.Batch{Spans: []telemetry.Span{{TraceID: strings.Repeat("a", 32), SpanID: strings.Repeat("b", 16), Service: "checkout",
+		Environment: "staging", Version: "1.4.2", Operation: "GET /", Kind: "server", StartTime: at, EndTime: at.Add(time.Millisecond), Status: "ok"}}}
+	if err := pgx.BeginFunc(context.Background(), pool, func(tx pgx.Tx) error {
+		_, err := storage.WriteBatch(context.Background(), tx, &b)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string) (int, string) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec.Code, rec.Body.String()
+	}
+	for path, want := range map[string]string{
+		"/v1/services":                           `"environment":"staging"`,
+		"/v1/traces?service=checkout@staging":    strings.Repeat("a", 32),
+		"/v1/services/checkout@staging/versions": `"version":"1.4.2"`,
+	} {
+		if code, body := get(path); code != http.StatusOK || !strings.Contains(body, want) {
+			t.Errorf("%s: %d %s, want %s", path, code, body, want)
+		}
+	}
+	if code, _ := get("/v1/services/a%20b/versions"); code != http.StatusBadRequest {
+		t.Errorf("bad name: %d", code)
+	}
+	if code, body := get("/v1/services/nobody/versions"); code != http.StatusOK || !strings.Contains(body, `"versions":[]`) {
+		t.Errorf("unknown service: %d %s", code, body)
 	}
 }

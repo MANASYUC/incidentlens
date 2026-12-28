@@ -8,6 +8,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { Logo } from './components/Marks'
 import { SignInPage } from './components/SignIn'
 import { DEFAULT_RANGE, rangeOf } from './lib/range'
+import { ALL } from './lib/service'
 import { Connect } from './pages/Connect'
 import { Demo } from './pages/Demo'
 import { IncidentDetail } from './pages/IncidentDetail'
@@ -21,9 +22,9 @@ import { Traces } from './pages/Traces'
 import { href, navigate, useRoute } from './router'
 
 const NAV = [
-  { path: '', label: 'Overview', ranged: true },
+  { path: '', label: 'Overview', ranged: true, scoped: true },
   { path: 'incidents', label: 'Incidents' },
-  { path: 'map', label: 'Service map', ranged: true },
+  { path: 'map', label: 'Service map', ranged: true, scoped: true },
   { path: 'traces', label: 'Traces', ranged: true },
   { path: 'logs', label: 'Logs', ranged: true },
   { path: 'connect', label: 'Connect an app' },
@@ -55,6 +56,15 @@ function Dashboard({ session, onSignOut }: { session: Session | undefined; onSig
     setKept(m)
     navigate(route.path.map(encodeURIComponent).join('/'), { ...Object.fromEntries(route.query.entries()), minutes: String(m) })
   }
+  // So is the environment: whoever looks at production keeps looking at it.
+  const [keptEnv, setKeptEnv] = useState(ALL)
+  const askedEnv = route.query.get('env')
+  if (askedEnv && askedEnv !== keptEnv) setKeptEnv(askedEnv)
+  const env = askedEnv ?? keptEnv
+  const setEnv = (e: string) => {
+    setKeptEnv(e)
+    navigate(route.path.map(encodeURIComponent).join('/'), { ...Object.fromEntries(route.query.entries()), env: e })
+  }
   const ready = usePoll((signal) => apiGet<HealthResponse>('/readyz', undefined, signal), [], 10000)
   const active = usePoll((signal) => apiGet<IncidentsResponse>('/v1/incidents', { status: 'active', limit: 50 }, signal), [])
   const open = active.data?.incidents.length ?? 0
@@ -72,13 +82,14 @@ function Dashboard({ session, onSignOut }: { session: Session | undefined; onSig
   }, [page])
 
   const props = { minutes, setMinutes, query: route.query }
+  const scope = { env, setEnv }
   let body
   switch (section ?? '') {
     case 'services':
-      body = id ? <Service name={id} {...props} /> : <Overview {...props} active={active} />
+      body = id ? <Service name={id} {...props} /> : <Overview {...props} {...scope} active={active} />
       break
     case 'map':
-      body = <ServiceMap {...props} />
+      body = <ServiceMap {...props} {...scope} />
       break
     case 'traces':
       body = id ? <TraceDetail traceId={id} /> : <Traces {...props} />
@@ -96,11 +107,11 @@ function Dashboard({ session, onSignOut }: { session: Session | undefined; onSig
       body = <Logs {...props} />
       break
     default:
-      body = <Overview {...props} active={active} />
+      body = <Overview {...props} {...scope} active={active} />
   }
 
   const apiOk = ready.data?.status === 'ok' && !ready.error
-  const range = kept === DEFAULT_RANGE ? undefined : { minutes: String(kept) }
+  const range = { minutes: kept === DEFAULT_RANGE ? undefined : String(kept) }
   const here = section === 'services' ? '' : (section ?? '')
   return (
     <div className="layout">
@@ -110,7 +121,7 @@ function Dashboard({ session, onSignOut }: { session: Session | undefined; onSig
         </a>
         <div className="nav-links" ref={nav}>
           {NAV.filter((n) => n.path !== 'demo' || session?.demo !== false).map((n) => (
-            <a key={n.label} href={href(n.path, n.ranged ? range : undefined)} aria-current={here === n.path ? 'page' : undefined}>
+            <a key={n.label} href={href(n.path, { ...(n.ranged && range), ...(n.scoped && { env: keptEnv === ALL ? undefined : keptEnv }) })} aria-current={here === n.path ? 'page' : undefined}>
               {n.label}
               {n.path === 'incidents' && open > 0 && <span className="badge" aria-label={`${open} active`}>{open}</span>}
             </a>

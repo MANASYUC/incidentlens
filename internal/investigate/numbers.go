@@ -112,6 +112,10 @@ func evidenceNumbers(e *Evidence) (pcts, durs []float64) {
 			d(x.CallMs)
 		}
 	}
+	for _, r := range e.Releases {
+		p(share(r.Bad, r.Requests))
+		p(share(r.PreviousBad, r.PreviousRequests))
+	}
 	for _, dep := range append(append([]Dependency{}, e.Dependencies...), e.Callers...) {
 		d(dep.P95Ms)
 		if dep.Calls > 0 {

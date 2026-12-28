@@ -5,20 +5,24 @@ import { usePoll, type PollState } from '../api/usePoll'
 import { TimeChart } from '../components/charts'
 import { HealthBadge, StatusPill } from '../components/Health'
 import { Mark } from '../components/Marks'
+import { EnvironmentSelect, ServiceName } from '../components/ServiceName'
 import { Freshness, Loadable, RangeSelect } from '../components/Status'
 import { Strip, StripKey } from '../components/Strip'
 import { count, ms, num, pct, when } from '../format'
 import { duration } from '../lib/incidents'
 import { rangeWords } from '../lib/range'
 import { headline, healthReason, type Headline as Words } from '../lib/status'
+import { ALL, environments, inEnvironment } from '../lib/service'
 import { rows, settled, strip } from '../lib/strip'
 import { href } from '../router'
 
 type Metrics = { windows: MetricWindow[] }
 
-export function Overview({ minutes, setMinutes, active }: {
+export function Overview({ minutes, setMinutes, env, setEnv, active }: {
   minutes: number
   setMinutes: (m: number) => void
+  env: string
+  setEnv: (e: string) => void
   active: PollState<IncidentsResponse>
 }) {
   const services = usePoll((signal) => apiGet<ServicesResponse>('/v1/services', { minutes }, signal), [minutes])
@@ -26,26 +30,37 @@ export function Overview({ minutes, setMinutes, active }: {
   const ingestion = usePoll((signal) => apiGet<IngestionStats>('/v1/ingestion', undefined, signal), [])
   const past = usePoll((signal) => apiGet<IncidentsResponse>('/v1/incidents', { status: 'resolved', limit: 5 }, signal), [], 15000)
 
-  const incidents = active.data?.incidents ?? []
+  const all = active.data?.incidents ?? []
+  const incidents = all.filter((i) => inEnvironment(i.service, env))
   const { from, to } = settled(metrics.updatedAt?.getTime() ?? 0, minutes)
 
   return (
-    <Loadable state={services} empty={(d) => d.services.length === 0 && incidents.length === 0} emptyView={<Welcome />}>
+    <Loadable state={services} empty={(d) => d.services.length === 0 && all.length === 0} emptyView={<Welcome />}>
       {(d) => {
-        const own = d.services.filter((s) => s.instrumented)
-        const others = d.services.filter((s) => !s.instrumented)
+        const shown = d.services.filter((s) => inEnvironment(s.name, env))
+        const own = shown.filter((s) => s.instrumented)
+        const others = shown.filter((s) => !s.instrumented)
+        const windows = metrics.data?.windows.filter((w) => inEnvironment(w.service, env)) ?? []
+        const old = past.data?.incidents.filter((i) => inEnvironment(i.service, env)) ?? []
+        const elsewhere = all.length - incidents.length
         return (
           <>
-            <Headline services={d.services} active={active}>
+            <Headline services={shown} active={active} incidents={incidents}>
               <Freshness state={services} />
+              <EnvironmentSelect value={env} onChange={setEnv} options={environments(d.services.filter((s) => s.instrumented).map((s) => s.name))} />
               <RangeSelect value={minutes} onChange={setMinutes} />
             </Headline>
 
             {incidents.length > 0 && <Active incidents={incidents} />}
+            {elsewhere > 0 && (
+              <p className="panel warn" role="status">
+                {count(elsewhere, 'incident')} in other environments. <button className="link" onClick={() => setEnv(ALL)}>Show all environments</button>
+              </p>
+            )}
 
             <section className="panel">
               <h2>Services</h2>
-              <ServiceTable services={own} windows={metrics.data?.windows ?? []} rules={d.rules} from={from} to={to} minutes={minutes} />
+              <ServiceTable services={own} windows={windows} rules={d.rules} from={from} to={to} minutes={minutes} />
               <StripKey />
               <p className="note">
                 "Now" is the detector's latest verdict. Requests, failures and p95 cover the {rangeWords(minutes)}.
@@ -58,11 +73,11 @@ export function Overview({ minutes, setMinutes, active }: {
               )}
             </section>
 
-            {metrics.data && metrics.data.windows.length > 0 && (
-              <Charts services={own} windows={metrics.data.windows} rules={d.rules} from={from} to={to} />
+            {windows.length > 0 && (
+              <Charts services={d.services.filter((s) => s.instrumented)} windows={windows} rules={d.rules} from={from} to={to} />
             )}
 
-            {past.data && past.data.incidents.length > 0 && <Past incidents={past.data.incidents} />}
+            {old.length > 0 && <Past incidents={old} />}
             {ingestion.data && <Ingestion s={ingestion.data} />}
           </>
         )
@@ -71,10 +86,15 @@ export function Overview({ minutes, setMinutes, active }: {
   )
 }
 
-function Headline({ services, active, children }: { services: ServiceSummary[]; active: PollState<IncidentsResponse>; children: ReactNode }) {
+function Headline({ services, active, incidents, children }: {
+  services: ServiceSummary[]
+  active: PollState<IncidentsResponse>
+  incidents: Incident[]
+  children: ReactNode
+}) {
   // Never say "healthy" before knowing whether an incident is open.
   const h: Words = active.data
-    ? headline(services, active.data.incidents)
+    ? headline(services, incidents)
     : { tone: 'muted', title: active.error ? 'Could not check for incidents' : 'Checking…', detail: active.error?.message }
   return (
     <header className="page-header headline">
@@ -142,7 +162,7 @@ function ServiceTable({ services, windows, rules, from, to, minutes }: {
       <tbody>
         {services.map((s) => (
           <tr key={s.name}>
-            <td className="name"><a href={href(`services/${encodeURIComponent(s.name)}`)}>{s.name}</a></td>
+            <td className="name"><a href={href(`services/${encodeURIComponent(s.name)}`)}><ServiceName name={s.name} /></a></td>
             <td className="now">
               <HealthBadge health={s.health} incidentId={s.active_incident_id} />
               {s.health !== 'healthy' && <span className="reason">{healthReason(s.health, s.health_reason)}</span>}
@@ -175,7 +195,7 @@ function Charts({ services, windows, rules, from, to }: {
     .sort((a, b) => a.first_seen_at.localeCompare(b.first_seen_at) || a.name.localeCompare(b.name))
     .map((s, i) => ({ key: s.name, color: i < HUES ? `var(--s${i + 1})` : 'var(--axis)' }))
     .filter((s) => shown.has(s.key))
-  const limits = new Set(services.map((s) => s.max_p95_ms))
+  const limits = new Set(services.filter((s) => shown.has(s.name)).map((s) => s.max_p95_ms))
   const common = { series, from, to, sync: 'overview' }
   return (
     <section className="panel">
