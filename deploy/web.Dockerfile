@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The built dashboard and the reverse proxy in front of everything.
 #   docker build -f deploy/web.Dockerfile .
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
