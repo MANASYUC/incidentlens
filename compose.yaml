@@ -38,7 +38,7 @@ services:
       retries: 15
 
   migrate:
-    image: migrate/migrate:v4.18.3
+    image: migrate/migrate:v4.20.1
     command:
       - -path=/migrations
       - -database=postgres://${POSTGRES_USER:-incidentlens}:${POSTGRES_PASSWORD:-incidentlens}@postgres:5432/${POSTGRES_DB:-incidentlens}?sslmode=disable
@@ -149,7 +149,7 @@ services:
     depends_on: [checkout]
 
   web:
-    image: node:22-alpine
+    image: node:26-alpine
     working_dir: /app
     command: sh -c "npm ci && npm run dev -- --port 5173"
     environment:
