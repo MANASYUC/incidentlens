@@ -45,3 +45,17 @@ test('the time range is part of the URL and follows from page to page', async ({
   await page.getByLabel('Time range').selectOption('5')
   await expect(page).toHaveURL(/minutes=5/)
 })
+
+// What someone sees right after installing, whatever the stack has recorded.
+for (const path of ['', 'incidents', 'map', 'traces', 'logs']) {
+  test(`${path || 'overview'} with nothing recorded is accessible`, async ({ page }) => {
+    await page.route(/\/v1\/(incidents|traces|logs|services|services\/graph)(\?|$)/, async (route) => {
+      const response = await route.fetch()
+      const body = Object.entries((await response.json()) as Record<string, unknown>)
+      await route.fulfill({ response, json: Object.fromEntries(body.map(([k, v]) => [k, Array.isArray(v) ? [] : v])) })
+    })
+    await page.goto(`/#/${path}`)
+    await expect(page.locator('.panel.empty')).toBeVisible()
+    await expectAccessible(page)
+  })
+}
