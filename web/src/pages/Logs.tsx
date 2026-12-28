@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { apiGet } from '../api/client'
 import type { LogRow } from '../api/types'
 import { usePoll } from '../api/usePoll'
+import { NoMatches, Pager, ServiceFilter, TextFilter } from '../components/Filters'
+import { LogTable } from '../components/LogTable'
 import { Loadable, PageHeader, RangeSelect } from '../components/Status'
 import { navigate } from '../router'
-import { LogTable } from '../components/LogTable'
-import { NoMatches, TextFilter } from '../components/Filters'
 
 type Page = { logs: LogRow[]; next_cursor: string | null }
 
@@ -20,34 +20,34 @@ export function Logs({ minutes, setMinutes, query }: { minutes: number; setMinut
     [minutes, service, level, q, cursor],
     cursor ? 0 : 5000,
   )
-  const filtered = Boolean(service || level || q)
   const set = (k: string, v: string) => {
     setCursors([])
     navigate('logs', { ...Object.fromEntries(query.entries()), [k]: v || undefined })
   }
+  const clear = () => {
+    setCursors([])
+    navigate('logs')
+  }
 
   return (
     <>
-      <PageHeader title="Logs" state={page}>
-        <TextFilter label="Service" placeholder="service" value={service} onCommit={(v) => set('service', v)} />
+      <PageHeader title="Logs" state={page} />
+      <div className="filters">
+        <ServiceFilter value={service} onCommit={(v) => set('service', v)} />
         <select aria-label="Minimum level" value={level} onChange={(e) => set('level', e.target.value)}>
           <option value="">Any level</option>
-          <option value="info">info+</option>
-          <option value="warn">warn+</option>
-          <option value="error">error</option>
+          <option value="info">Info and above</option>
+          <option value="warn">Warnings and errors</option>
+          <option value="error">Errors only</option>
         </select>
-        <TextFilter label="Search messages" placeholder="search messages" value={q} onCommit={(v) => set('q', v)} button="Search" />
-        <RangeSelect value={minutes} onChange={setMinutes} />
-      </PageHeader>
-      <Loadable state={page} empty={(p) => p.logs.length === 0}
-        emptyView={filtered ? <NoMatches onClear={() => { setCursors([]); navigate('logs') }} /> : undefined}>
+        <TextFilter label="Search messages" placeholder="Search messages" value={q} onCommit={(v) => set('q', v)} button="Search" />
+        <RangeSelect value={minutes} onChange={(m) => { setCursors([]); setMinutes(m) }} />
+      </div>
+      <Loadable state={page} empty={(p) => p.logs.length === 0} emptyView={service || level || q ? <NoMatches onClear={clear} /> : undefined}>
         {(p) => (
           <section className="panel">
             <LogTable logs={p.logs} showTrace />
-            <div className="pager">
-              <button disabled={cursors.length === 0} onClick={() => setCursors(cursors.slice(0, -1))}>Newer</button>
-              <button disabled={!p.next_cursor} onClick={() => p.next_cursor && setCursors([...cursors, p.next_cursor])}>Older</button>
-            </div>
+            <Pager cursors={cursors} next={p.next_cursor} onChange={setCursors} />
           </section>
         )}
       </Loadable>

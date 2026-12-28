@@ -30,18 +30,21 @@ grep ^ADMIN_TOKEN= deploy/.env
 
 Open http://localhost:8088 and sign in with that token. Then:
 
-1. Watch the **Overview** fill for a minute.
+1. Give the **Overview** a minute, until it says all services are healthy.
 2. Open **Demo controls** and start *Payment service outage*.
-3. In about a minute and a half an incident opens. Its page shows what happened and where the fault is. Click a cited trace to see it.
-4. Press *Reset all faults* and watch the incident recover.
+3. In about a minute and a half the Overview names the broken service and the likely cause. Open the incident to see the evidence, and click a cited trace.
+4. Press *Stop all failures* and watch the incident recover.
 
 The [demo walkthrough](docs/demo.md) takes this further. To run it for real, on a server, or to back it up, see the [runbook](docs/runbook.md).
 
-![The service map while payment is failing](docs/images/map.png)
+![The overview while payment is failing](docs/images/overview.png)
+
+Each small bar is 30 seconds of one service, as the detector judged it. Healthy time makes a low, even line and an outage stands up out of it.
 
 ## Connect your own app
 
-Set the standard OpenTelemetry variables, using the `INGEST_TOKEN` from `deploy/.env`:
+The **Connect an app** page shows these settings filled in for your server, with the commands that add OpenTelemetry to a Node.js or Python
+app without changing its code, and says when the first data arrives. In short: set the standard OpenTelemetry variables, using the `INGEST_TOKEN` from `deploy/.env`:
 
 ```sh
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8088/otlp

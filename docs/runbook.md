@@ -40,6 +40,8 @@ Leave the demo shop out of a public installation: its controls need the admin to
 
 ## Connect your own apps
 
+The **Connect an app** page fills these in for your server. A service has its own page once it reports: select its name on the overview.
+
 ```sh
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8088/otlp     # or https://incidents.example.com/otlp
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
@@ -52,7 +54,7 @@ From another container on the same machine, use `http://host.docker.internal:808
 ## Is it healthy?
 
 - `deploy/smoke.sh` checks health, access control and a trace from end to end.
-- The overview page shows the ingestion pipeline. Also `GET /api/v1/ingestion`.
+- The last line of the overview says how much telemetry arrived and whether any is waiting. It becomes a warning when processing falls behind. Also `GET /api/v1/ingestion`.
 
 | Symptom | Meaning | Do |
 | --- | --- | --- |

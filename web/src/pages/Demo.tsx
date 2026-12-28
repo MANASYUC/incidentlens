@@ -44,7 +44,7 @@ export function Demo() {
   const start = (s: Scenario) =>
     act(s.name, () => apiSend('POST', '/v1/demo/scenarios', { scenario: s.name, duration_seconds: minutes * 60 }),
       `${s.title} started for ${minutes} min. An incident should open within about a minute and a half.`)
-  const reset = () => act('reset', () => apiSend('POST', '/v1/demo/reset', undefined), 'All faults cleared.')
+  const reset = () => act('reset', () => apiSend('POST', '/v1/demo/reset', undefined), 'All failures stopped. The services recover within about two minutes.')
 
   if (status.error instanceof ApiError && status.error.status === 404) {
     return (
@@ -55,59 +55,60 @@ export function Demo() {
     )
   }
   const active = status.data?.runs.find((r) => r.active)
+  const titles = new Map(status.data?.scenarios.map((s) => [s.name, s.title]))
   return (
     <>
-      <PageHeader title="Demo controls" state={status}>
-        <label className="small">
-          Next run lasts{' '}
+      <PageHeader title="Demo controls" sub="Break the demo shop on purpose and watch how it is noticed. Every failure ends by itself.">
+        <label>
+          Run for{' '}
           <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
             {[1, 2, 3, 5, 10].map((m) => (
               <option key={m} value={m}>
-                {m} min
+                {m} {m === 1 ? 'minute' : 'minutes'}
               </option>
             ))}
           </select>
         </label>
         <button className="danger" onClick={reset} disabled={busy !== ''}>
-          {busy === 'reset' ? 'Resetting…' : 'Reset all faults'}
+          {busy === 'reset' ? 'Stopping…' : 'Stop all failures'}
         </button>
       </PageHeader>
 
       {needAdmin && <AdminPrompt action="control the demo" onDone={() => setNeedAdmin(false)} />}
       {message && <div className={`panel ${message.bad ? 'bad' : ''}`} role="status">{message.text}</div>}
       {active && (
-        <div className="panel warn">
-          Running: <strong>{active.scenario}</strong> for {Math.round(active.params.duration_seconds / 60 * 10) / 10} min,
-          ends at {time(active.ends_at)}.{' '}
-          <a href={href('incidents', {})}>Watch incidents</a>
+        <div className="panel warn" role="status">
+          <strong>{titles.get(active.scenario) ?? active.scenario}</strong> is running until {time(active.ends_at)}.{' '}
+          <a href={href('')}>Watch the overview</a>
         </div>
       )}
 
       <Loadable state={status}>
         {(d) => (
           <>
-            <section className="scenarios">
+            <section className="panel scenarios">
               {d.scenarios.map((s) => (
-                <div className="panel" key={s.name}>
-                  <h2>{s.title}</h2>
-                  <p>{s.description}</p>
-                  <p className="muted small">Expected: {s.expected}</p>
+                <article key={s.name}>
+                  <div>
+                    <h2>{s.title}</h2>
+                    <p>{s.description}</p>
+                    <p className="muted">What should happen: {s.expected}</p>
+                  </div>
                   <button className="primary" onClick={() => start(s)} disabled={busy !== ''}>
                     {busy === s.name ? 'Starting…' : active?.scenario === s.name ? 'Restart' : 'Start'}
                   </button>
-                </div>
+                </article>
               ))}
             </section>
             <section className="panel">
               <h2>Recent runs</h2>
               {d.runs.length === 0 ? (
-                <p className="muted">No scenarios run yet.</p>
+                <p className="muted">None yet.</p>
               ) : (
-                <table>
+                <table className="stack">
                   <thead>
                     <tr>
-                      <th>Run</th>
-                      <th>Scenario</th>
+                      <th>Failure</th>
                       <th>Started</th>
                       <th>Ended</th>
                     </tr>
@@ -115,20 +116,17 @@ export function Demo() {
                   <tbody>
                     {d.runs.map((r) => (
                       <tr key={r.run_id}>
-                        <td>#{r.run_id}</td>
-                        <td>
-                          {r.scenario} {r.active && <span className="pill warn">running</span>}
+                        <td className="name">
+                          {titles.get(r.scenario) ?? r.scenario} {r.active && <span className="pill warn">running</span>}
                         </td>
                         <td>{ago(r.started_at)}</td>
-                        <td>{r.active ? `ends ${time(r.ends_at)}` : r.stopped_at ? `reset at ${time(r.stopped_at)}` : `ran out at ${time(r.ends_at)}`}</td>
+                        <td>{r.active ? `ends ${time(r.ends_at)}` : r.stopped_at ? `stopped at ${time(r.stopped_at)}` : `ran out at ${time(r.ends_at)}`}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
-              <p className="muted small">
-                Runs are recorded as ground truth for checking detection. The AI investigator never sees them.
-              </p>
+              <p className="note">These runs are never shown to the AI investigator, so it cannot simply read the answer.</p>
             </section>
           </>
         )}

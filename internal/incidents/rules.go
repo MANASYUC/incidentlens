@@ -21,6 +21,8 @@ package incidents
 
 import (
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -107,6 +109,11 @@ func parseVerdict(s *string) (Verdict, bool) {
 	return Insufficient, false
 }
 
+// Percent writes a share with at most one decimal: 0.05 is "5%".
+func Percent(share float64) string {
+	return strconv.FormatFloat(math.Round(share*1000)/10, 'f', -1, 64) + "%"
+}
+
 // Classify judges one window and explains why.
 func (r Rules) Classify(w Window) (Verdict, string) {
 	if w.RequestCount < r.MinRequests {
@@ -115,14 +122,14 @@ func (r Rules) Classify(w Window) (Verdict, string) {
 	var over, few []string
 	if er := w.ErrorRate(); er > r.MaxErrorRate {
 		if w.ErrorCount >= r.MinBad {
-			over = append(over, fmt.Sprintf("error rate %.1f%% > %.1f%%", er*100, r.MaxErrorRate*100))
+			over = append(over, fmt.Sprintf("%s of requests failed (limit %s)", Percent(er), Percent(r.MaxErrorRate)))
 		} else {
 			few = append(few, fmt.Sprintf("%d of %d requests failed", w.ErrorCount, w.RequestCount))
 		}
 	}
 	if w.P95Ms != nil && *w.P95Ms > r.MaxP95Ms {
 		if w.SlowCount == nil || *w.SlowCount >= r.MinBad {
-			over = append(over, fmt.Sprintf("p95 %.0f ms > %.0f ms", *w.P95Ms, r.MaxP95Ms))
+			over = append(over, fmt.Sprintf("p95 was %.0f ms (limit %.0f ms)", *w.P95Ms, r.MaxP95Ms))
 		} else {
 			few = append(few, fmt.Sprintf("%d of %d requests were slow", *w.SlowCount, w.RequestCount))
 		}

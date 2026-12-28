@@ -142,8 +142,8 @@ func TestSilentServiceReport(t *testing.T) {
 		name, status, want string
 		calls              int
 	}{
-		{"callers fail", "error", "checkout most likely stopped or cannot be reached (high confidence): 100.0%", 25},
-		{"callers succeed", "ok", "only its telemetry stopped (high confidence): 100.0%", 25},
+		{"callers fail", "error", "checkout most likely stopped or cannot be reached (high confidence): 100%", 25},
+		{"callers succeed", "ok", "only its telemetry stopped (high confidence): 100%", 25},
 		{"nobody calls it", "", "does not show whether the service is down", 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -163,5 +163,26 @@ func TestSilentServiceReport(t *testing.T) {
 				t.Errorf("summary = %q, want %q", r.Summary, c.want)
 			}
 		})
+	}
+}
+
+// Calls made after the service came back say nothing about the silence.
+func TestSilenceEndsWhenTheServiceIsBack(t *testing.T) {
+	s := newScene(t, "silence")
+	window := `INSERT INTO metric_windows (service_id, window_start, request_count, error_count, p95_ms) VALUES ($1, $2, 60, 0, 2)`
+	s.exec(window, s.ids["checkout"], s.t0.Add(30*time.Second))
+	for i := range 25 { // refused while it was down
+		s.span(i, "p", "", "payment", "client", "error", "checkout", time.Duration(61+i)*time.Second)
+	}
+	s.exec(window, s.ids["checkout"], s.t0.Add(120*time.Second))
+	for i := range 25 { // answered again
+		s.span(100+i, "p", "", "payment", "client", "ok", "checkout", time.Duration(121+i)*time.Second)
+	}
+	e, r := s.report()
+	if e.Silence.CallsSince != 25 || e.Silence.FailedSince != 25 {
+		t.Errorf("silence = %+v", e.Silence)
+	}
+	if !strings.Contains(r.Summary, "(high confidence): 100% of the calls") {
+		t.Errorf("summary = %q", r.Summary)
 	}
 }

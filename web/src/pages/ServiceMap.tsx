@@ -1,121 +1,110 @@
 import { apiGet } from '../api/client'
-import type { Edge, ServiceSummary } from '../api/types'
+import type { Edge, ServicesResponse, ServiceSummary } from '../api/types'
 import { usePoll } from '../api/usePoll'
 import { Loadable, PageHeader, RangeSelect } from '../components/Status'
-import { ms, pct } from '../format'
-import { layers } from '../lib/graph'
+import { count, ms, num, pct } from '../format'
+import { NODE, place } from '../lib/graph'
+import { healthReason } from '../lib/status'
 import { href } from '../router'
 
 type Graph = { nodes: string[]; edges: Edge[] }
 
-const W = 170
-const H = 54
-const GX = 150
-const GY = 56
-
 export function ServiceMap({ minutes, setMinutes }: { minutes: number; setMinutes: (m: number) => void }) {
-  const graph = usePoll((signal) => apiGet<Graph>('/v1/services/graph', { minutes }, signal), [minutes])
-  const services = usePoll(
-    (signal) => apiGet<{ services: ServiceSummary[] }>('/v1/services', { minutes }, signal),
-    [minutes],
-  )
+  const graph = usePoll((signal) => apiGet<Graph>('/v1/services/graph', { minutes }, signal), [minutes], 15000)
+  const services = usePoll((signal) => apiGet<ServicesResponse>('/v1/services', { minutes }, signal), [minutes])
   const health = new Map(services.data?.services.map((s) => [s.name, s]) ?? [])
 
   return (
     <>
-      <PageHeader title="Service map" state={graph}>
+      <PageHeader title="Service map" state={graph} sub="Who calls whom, from the requests in this time range.">
         <RangeSelect value={minutes} onChange={setMinutes} />
       </PageHeader>
       <Loadable state={graph} empty={(g) => g.nodes.length === 0}>
-        {(g) => {
-          const depth = layers(g.nodes, g.edges)
-          const cols = new Map<number, string[]>()
-          for (const n of [...g.nodes].sort()) {
-            const d = depth.get(n) ?? 0
-            cols.set(d, [...(cols.get(d) ?? []), n])
-          }
-          const pos = new Map<string, { x: number; y: number }>()
-          let maxRows = 1
-          for (const [d, ns] of cols) {
-            maxRows = Math.max(maxRows, ns.length)
-            ns.forEach((n, i) => pos.set(n, { x: 20 + d * (W + GX), y: 20 + i * (H + GY) }))
-          }
-          // Spread each node's outgoing edges down its right side and incoming
-          // edges down its left side, so no two edges share an end point and
-          // each label gets its own row.
-          const port = (edges: Edge[], end: (e: Edge) => string, other: (e: Edge) => string) => {
-            const out = new Map<Edge, number>()
-            const groups = new Map<string, Edge[]>()
-            for (const e of edges) groups.set(end(e), [...(groups.get(end(e)) ?? []), e])
-            for (const [n, es] of groups) {
-              es.sort((p, q) => (pos.get(other(p))?.y ?? 0) - (pos.get(other(q))?.y ?? 0))
-              es.forEach((e, i) => out.set(e, (pos.get(n)?.y ?? 0) + (H * (i + 1)) / (es.length + 1)))
-            }
-            return out
-          }
-          const outY = port(g.edges, (e) => e.from, (e) => e.to)
-          const inY = port(g.edges, (e) => e.to, (e) => e.from)
-          const width = 40 + cols.size * (W + GX) - GX
-          const height = 40 + maxRows * (H + GY) - GY
-          return (
+        {(g) => (
+          <>
             <section className="panel">
-              <svg viewBox={`0 0 ${width} ${height}`} className="map" role="img" aria-label="Service dependency graph">
-                <defs>
-                  <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-                    <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
-                  </marker>
-                </defs>
-                {g.edges.map((e) => {
-                  const a = pos.get(e.from)!
-                  const b = pos.get(e.to)!
-                  const x1 = a.x + W
-                  const y1 = outY.get(e) ?? a.y + H / 2
-                  const x2 = b.x
-                  const y2 = inY.get(e) ?? b.y + H / 2
-                  const bad = e.errors > 0
-                  const label = `${e.calls} · ${ms(e.p95_ms)}${bad ? ` · ${e.errors} err` : ''}`
-                  return (
-                    <a key={`${e.from}-${e.to}`} href={href(`traces/${e.sample_trace_id}`)}>
-                      <title>{`${e.from} → ${e.to}: ${e.calls} calls, ${e.errors} errors, p95 ${ms(e.p95_ms)}. Click for a sample trace.`}</title>
-                      <path d={`M${x1},${y1} C${x1 + GX / 2},${y1} ${x2 - GX / 2},${y2} ${x2},${y2}`}
-                        className={`edge ${bad ? 'bad' : ''}`} markerEnd="url(#arrow)" />
-                      {/* The label is a small badge centred on the curve's midpoint.
-                          Its background hides the line underneath, so the two never
-                          fight for the same pixels. */}
-                      <g transform={`translate(${(x1 + x2) / 2},${(y1 + y2) / 2})`}>
-                        <rect x={-label.length * 3.3 - 6} y={-9} width={label.length * 6.6 + 12} height={18} rx={9}
-                          className={`edge-badge ${bad ? 'bad' : ''}`} />
-                        <text y={4} className="edge-label">{label}</text>
-                      </g>
-                    </a>
-                  )
-                })}
-                {g.nodes.map((n) => {
-                  const p = pos.get(n)!
-                  const s = health.get(n)
-                  const er = s?.error_rate ?? 0
-                  const cls = !s?.instrumented ? 'node dep' : s.health === 'degraded' || er > 0.05 ? 'node bad' : er > 0 ? 'node warn' : 'node ok'
-                  return (
-                    <g key={n} transform={`translate(${p.x},${p.y})`}>
-                      <rect width={W} height={H} rx={8} className={cls} />
-                      <text x={12} y={22} className="node-name">{n}</text>
-                      <text x={12} y={40} className="node-meta">
-                        {s?.instrumented ? `${pct(s.error_rate)} err · p95 ${ms(s.p95_ms)}` : 'not instrumented'}
-                      </text>
-                    </g>
-                  )
-                })}
-              </svg>
-              <p className="note">
-                Colours cover the selected range. <strong>Red</strong>: the service is Degraded now, or more than 5% of its
-                requests in the range failed. <strong>Amber</strong>: some requests failed. <strong>Green</strong>: none
-                failed. <strong>Dashed</strong>: a dependency seen only through its callers. Edge labels show calls and
-                p95; click an edge to open its most recent failing trace (or its latest call when none failed).
-              </p>
+              <Diagram g={g} health={health} />
+              <p className="note">A red line had failed calls. Select it to open its latest failing trace.</p>
             </section>
-          )
-        }}
+            {g.edges.length > 0 && <section className="panel"><Calls edges={g.edges} /></section>}
+          </>
+        )}
       </Loadable>
     </>
+  )
+}
+
+function Diagram({ g, health }: { g: Graph; health: Map<string, ServiceSummary> }) {
+  const layout = place(g.nodes, g.edges)
+  return (
+    <div className="map-scroll" tabIndex={0} role="group" aria-label="Service map">
+      <svg viewBox={`0 0 ${layout.width} ${layout.height}`} style={{ width: layout.width, height: layout.height }} className="map">
+        <defs>
+          {['', 'bad'].map((c) => (
+            <marker key={c} id={`arrow${c}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" className={`arrow ${c}`} />
+            </marker>
+          ))}
+        </defs>
+        {layout.edges.map(({ edge: e, path, label }) => {
+          const bad = e.errors > 0
+          const text = bad ? `${e.errors.toLocaleString()} of ${e.calls.toLocaleString()} failed` : count(e.calls, 'call')
+          const w = text.length * 6.6 + 18
+          return (
+            <a key={`${e.from} ${e.to}`} href={href(`traces/${e.sample_trace_id}`)} className="call"
+              aria-label={`${e.from} calls ${e.to}: ${text}. Open a trace`}>
+              <title>{`${e.from} calls ${e.to}: ${text}, p95 ${ms(e.p95_ms)}`}</title>
+              <path d={path} className="hit" />
+              <path d={path} className={`edge ${bad ? 'bad' : ''}`} markerEnd={`url(#arrow${bad ? 'bad' : ''})`} />
+              <rect x={label.x - w / 2} y={label.y - 10} width={w} height={20} rx={10} className="edge-badge" />
+              <text x={label.x} y={label.y + 4} className={`edge-label ${bad ? 'bad' : ''}`}>{text}</text>
+            </a>
+          )
+        })}
+        {[...layout.nodes].map(([n, p]) => {
+          const s = health.get(n)
+          const own = s?.instrumented
+          const cls = !own ? 'dep' : s.health === 'degraded' ? 'bad' : s.health === 'healthy' ? 'ok' : 'quiet'
+          const meta = !own ? 'sends no telemetry' : cls === 'bad' ? `${pct(s.error_rate)} failed` : cls === 'ok' ? `${num(s.rps)} requests/s` : 'too quiet to judge'
+          const body = (
+            <>
+              <title>{own ? `${n}: ${healthReason(s.health, s.health_reason)}` : `${n} is seen only through its callers`}</title>
+              <rect width={NODE.w} height={NODE.h} rx={6} className="box" />
+              {own && <rect width={5} height={NODE.h - 16} x={8} y={8} rx={2.5} className="bar" />}
+              <text x={own ? 24 : 14} y={25} className="node-name">{n.length > 19 ? `${n.slice(0, 18)}…` : n}</text>
+              <text x={own ? 24 : 14} y={43} className="node-meta">{s?.health === 'no_data' && own ? 'no recent requests' : meta}</text>
+            </>
+          )
+          return (
+            <g key={n} transform={`translate(${p.x},${p.y})`} className={`node ${cls}`}>
+              {own ? <a href={href(`services/${encodeURIComponent(n)}`)}>{body}</a> : body}
+            </g>
+          )
+        })}
+      </svg>
+    </div>
+  )
+}
+
+// Calls is the same information as a table: easier on a phone, and to read
+// exact numbers from.
+function Calls({ edges }: { edges: Edge[] }) {
+  return (
+    <table className="stack">
+      <thead>
+        <tr><th>Call</th><th className="num">Calls</th><th className="num">Failed</th><th className="num">p95</th><th>Example</th></tr>
+      </thead>
+      <tbody>
+        {edges.map((e) => (
+          <tr key={`${e.from} ${e.to}`}>
+            <td className="name">{e.from} calls {e.to}</td>
+            <td className="num" data-label="Calls">{e.calls.toLocaleString()}</td>
+            <td className={`num ${e.errors ? 'bad' : ''}`} data-label="Failed">{pct(e.calls ? e.errors / e.calls : 0)}</td>
+            <td className="num" data-label="p95">{ms(e.p95_ms)}</td>
+            <td><a href={href(`traces/${e.sample_trace_id}`)}>{e.errors ? 'Failing trace' : 'Trace'}</a></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   )
 }

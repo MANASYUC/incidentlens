@@ -1,44 +1,65 @@
 import type { ReactNode } from 'react'
-import { ago } from '../format'
+import { ApiError } from '../api/client'
 import type { PollState } from '../api/usePoll'
+import { ago } from '../format'
+import { RANGES, rangeWords } from '../lib/range'
 
-// Freshness shows where data came from and how old it is. When the API is
-// unreachable we keep the last data on screen but say clearly that it is stale.
+// Freshness says how old the data on screen is. When the API is unreachable
+// the last data stays, and this says clearly that it is stale.
 export function Freshness({ state }: { state: PollState<unknown> }) {
   if (state.stale) {
     return (
       <span className="pill bad" role="status">
-        API unreachable: showing data from {ago(state.updatedAt)}
+        Cannot reach the server, showing data from {ago(state.updatedAt)}
       </span>
     )
   }
-  if (state.error) return <span className="pill bad">Error: {state.error.message}</span>
-  if (!state.updatedAt) return <span className="pill">Loading…</span>
-  return <span className="pill muted">Updated {ago(state.updatedAt)}</span>
+  if (state.error || !state.updatedAt) return null // the page body says it
+  return <span className="asof">as of {state.updatedAt.toLocaleTimeString()}</span>
 }
 
-export function Loadable<T>({ state, children, empty, emptyView }: {
+export function Loadable<T>({ state, children, empty, emptyView, missing }: {
   state: PollState<T>
   children: (data: T) => ReactNode
   empty?: (data: T) => boolean
-  // What to show when empty() is true; by default "no data yet".
+  // What to show when empty() is true; by default "nothing in this range".
   emptyView?: ReactNode
+  // What to show when the API says there is no such thing.
+  missing?: ReactNode
 }) {
   if (state.data === undefined) {
-    if (state.error) return <div className="panel error">Could not load: {state.error.message}</div>
-    return <div className="panel muted">Loading…</div>
+    if (state.error instanceof ApiError && state.error.status === 404 && missing) return <div className="panel empty">{missing}</div>
+    if (state.error) {
+      return (
+        <div className="panel error" role="alert">
+          <p>Could not load this: {state.error.message}</p>
+          <button onClick={state.refresh}>Try again</button>
+        </div>
+      )
+    }
+    return <div className="panel loading" role="status">Loading…</div>
   }
-  if (empty?.(state.data)) return <>{emptyView ?? <div className="panel muted">No data in this time range yet.</div>}</>
+  if (empty?.(state.data)) return <>{emptyView ?? <div className="panel empty">Nothing was recorded in this time range.</div>}</>
   return <>{children(state.data)}</>
 }
 
-export function PageHeader({ title, state, children }: { title: string; state?: PollState<unknown>; children?: ReactNode }) {
+export function PageHeader({ title, state, sub, back, children }: {
+  title: ReactNode
+  state?: PollState<unknown>
+  sub?: ReactNode
+  back?: { to: string; label: string }
+  children?: ReactNode
+}) {
   return (
     <header className="page-header">
-      <h1>{title}</h1>
+      <div>
+        {back && <a className="back" href={back.to}>{back.label}</a>}
+        <h1>{title}</h1>
+        {sub && <p className="sub">{sub}</p>}
+      </div>
       <div className="header-tools">
-        {children}
         {state && <Freshness state={state} />}
+        {children}
       </div>
     </header>
   )
@@ -47,9 +68,9 @@ export function PageHeader({ title, state, children }: { title: string; state?: 
 export function RangeSelect({ value, onChange }: { value: number; onChange: (m: number) => void }) {
   return (
     <select aria-label="Time range" value={value} onChange={(e) => onChange(Number(e.target.value))}>
-      {[5, 15, 60, 180, 360].map((m) => (
+      {RANGES.map((m) => (
         <option key={m} value={m}>
-          Last {m < 60 ? `${m} min` : `${m / 60} h`}
+          {rangeWords(m).replace('last', 'Last')}
         </option>
       ))}
     </select>

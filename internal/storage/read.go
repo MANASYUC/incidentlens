@@ -110,16 +110,18 @@ type Edge struct {
 func (s *Store) Graph(ctx context.Context, from, to time.Time) ([]Edge, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH calls AS (
-		    SELECT sv.name AS caller, coalesce(callee.name, sp.peer_service) AS callee,
+		    SELECT sv.name AS caller, coalesce(csv.name, sp.peer_service) AS callee,
 		           sp.status, sp.duration_ms, sp.trace_id, sp.start_time
 		    FROM spans sp
 		    JOIN services sv USING (service_id)
-		    LEFT JOIN LATERAL (
-		        SELECT csv.name FROM spans ch JOIN services csv ON csv.service_id = ch.service_id
-		        WHERE ch.trace_id = sp.trace_id AND ch.parent_span_id = sp.span_id
-		          AND ch.kind = 'server' AND ch.service_id <> sp.service_id
-		        LIMIT 1
-		    ) callee ON true
+		    -- The span that answered the call. One pass over the server spans
+		    -- is several times faster than looking each one up. The five
+		    -- minutes allow for clocks that differ between machines.
+		    LEFT JOIN (
+		        SELECT DISTINCT trace_id, parent_span_id, service_id FROM spans
+		        WHERE kind = 'server' AND start_time >= $1::timestamptz - interval '5 minutes'
+		    ) ch ON ch.trace_id = sp.trace_id AND ch.parent_span_id = sp.span_id AND ch.service_id <> sp.service_id
+		    LEFT JOIN services csv ON csv.service_id = ch.service_id
 		    WHERE sp.kind = 'client' AND sp.start_time >= $1 AND sp.start_time < $2
 		)
 		SELECT caller, callee, count(*),

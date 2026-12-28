@@ -1,11 +1,14 @@
-import type { Trace } from '../api/types'
+import type { LogRow } from '../api/types'
 import { time } from '../format'
 import { href } from '../router'
 
-export function LogTable({ logs, showTrace }: { logs: Trace['logs']; showTrace?: boolean }) {
+// Attributes that only repeat a column of the table.
+const REPEATED = new Set(['service', 'service.name', 'level', 'severity', 'trace_id', 'span_id'])
+
+export function LogTable({ logs, showTrace }: { logs: LogRow[]; showTrace?: boolean }) {
   if (logs.length === 0) return <p className="muted">No logs.</p>
   return (
-    <table className="logs">
+    <table className="logs stack">
       <thead>
         <tr>
           <th>Time</th>
@@ -16,22 +19,29 @@ export function LogTable({ logs, showTrace }: { logs: Trace['logs']; showTrace?:
         </tr>
       </thead>
       <tbody>
-        {logs.map((l) => (
-          <tr key={l.event_id}>
-            <td className="mono">{time(l.recorded_at)}</td>
-            <td>{l.service}</td>
-            <td><span className={`pill level-${l.level}`}>{l.level}</span></td>
-            <td>
-              {l.message}
-              {l.attributes && (
-                <span className="muted small"> {Object.entries(l.attributes).map(([k, v]) => `${k}=${v}`).join(' ')}</span>
+        {logs.map((l) => {
+          const extra = Object.entries(l.attributes ?? {}).filter(([k]) => !REPEATED.has(k))
+          return (
+            <tr key={l.id}>
+              <td className="time">{time(l.recorded_at)}</td>
+              <td>{l.service}</td>
+              <td><span className={`pill level-${l.level}`}>{l.level}</span></td>
+              <td className="wide">
+                {l.message}
+                {extra.length > 0 && (
+                  <span className="attrs">
+                    {extra.map(([k, v]) => (
+                      <span key={k}>{k}={v}</span>
+                    ))}
+                  </span>
+                )}
+              </td>
+              {showTrace && (
+                <td>{l.trace_id && <a className="mono" href={href(`traces/${l.trace_id}`, { span: l.span_id ?? undefined })}>{l.trace_id.slice(0, 8)}</a>}</td>
               )}
-            </td>
-            {showTrace && (
-              <td>{l.trace_id && <a className="mono" href={href(`traces/${l.trace_id}`)}>{l.trace_id.slice(0, 8)}</a>}</td>
-            )}
-          </tr>
-        ))}
+            </tr>
+          )
+        })}
       </tbody>
     </table>
   )

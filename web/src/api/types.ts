@@ -14,10 +14,24 @@ export type ServiceSummary = {
   health: Health
   health_reason: string | null
   active_incident_id: number | null
+  max_p95_ms: number
 }
 
-export type Health = 'healthy' | 'degraded' | 'low_traffic' | 'no_data' | 'unknown'
+// The detector's limits. Lists return the general ones, an incident those of
+// its own service.
+export type Rules = {
+  max_error_rate: number
+  max_p95_ms: number
+  min_requests: number
+  min_bad: number
+  open_after: number
+  resolve_after: number
+  window_seconds: number
+}
 
+export type ServicesResponse = { services: ServiceSummary[]; rules: Rules }
+
+export type Health = 'healthy' | 'degraded' | 'low_traffic' | 'no_data' | 'unknown'
 
 export type Edge = {
   from: string
@@ -38,6 +52,9 @@ export type MetricWindow = {
   rps: number
   p50_ms: number | null
   p95_ms: number | null
+  // The detector's judgement; null until it has made one.
+  verdict: 'healthy' | 'unhealthy' | 'insufficient' | null
+  verdict_reason: string | null
 }
 
 export type TraceSummary = {
@@ -108,6 +125,8 @@ export type Incident = {
   incident_id: number
   fingerprint: string
   service: string
+  // health: over a limit. silence: a busy service stopped reporting.
+  kind: 'health' | 'silence'
   status: IncidentStatus
   title: string
   opened_at: string
@@ -121,7 +140,7 @@ export type Incident = {
 
 export type IncidentEvent = {
   recorded_at: string
-  kind: 'opened' | 'unhealthy' | 'recovering' | 'reopened' | 'resolved'
+  kind: 'opened' | 'unhealthy' | 'silent' | 'recovering' | 'reopened' | 'resolved' | 'closed'
   message: string
   window_start: string | null
   request_count: number | null
@@ -145,7 +164,10 @@ export type IncidentDetail = Incident & {
   events: IncidentEvent[]
   related: RelatedIncident[]
   sample_traces: SampleTrace[]
+  rules: Rules
 }
+
+export type IncidentsResponse = { incidents: Incident[]; rules: Rules }
 
 export type Scenario = { name: string; title: string; description: string; expected: string }
 
@@ -203,6 +225,7 @@ export type ReportResponse = {
   report: Report
   evidence: Evidence
   problems: Problem[]
+  saved_at: string | null // set once the incident has ended and the report is kept
 }
 
 export type Problem = { field: string; message: string }

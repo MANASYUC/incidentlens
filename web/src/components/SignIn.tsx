@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { apiSend } from '../api/client'
 import { useSession, type Session } from '../api/session'
+import { Logo } from './Marks'
 
 // SignInForm swaps a token for a session cookie. The token is not stored.
 export function SignInForm({ label, onDone }: { label: string; onDone?: () => void }) {
@@ -32,7 +33,7 @@ export function SignInForm({ label, onDone }: { label: string; onDone?: () => vo
         </button>
       </div>
       {error && (
-        <p className="bad small" role="alert">
+        <p className="bad" role="alert">
           Could not sign in: {error}
         </p>
       )}
@@ -44,11 +45,12 @@ export function SignInPage() {
   return (
     <main className="signin-page">
       <div className="panel">
-        <h1>IncidentLens</h1>
+        <h1><Logo size={28} /> IncidentLens</h1>
+        <p>Finds which of your services broke, and shows the evidence.</p>
         <SignInForm label="Access token" />
         <p className="note">
-          Use <code>DASHBOARD_TOKEN</code> to view, or <code>ADMIN_TOKEN</code> to also run investigations and demo scenarios. Both are in
-          the server's <code>.env</code> file.
+          Both tokens are in the server's <code>deploy/.env</code> file. <code>DASHBOARD_TOKEN</code> lets you look. <code>ADMIN_TOKEN</code> also lets
+          you run investigations, close incidents and use the demo.
         </p>
       </div>
     </main>

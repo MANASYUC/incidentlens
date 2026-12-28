@@ -42,6 +42,17 @@ func (c *Collector) silence(ctx context.Context, e *Evidence) error {
 		return err
 	}
 	s.RequestsPerSec = float64(requests) / usualRateOver.Seconds()
+	// Once it reports again the silence is over, and calls it answers after
+	// that would only hide the ones that failed.
+	var back *time.Time
+	if err := c.pool.QueryRow(ctx, `
+		SELECT min(mw.window_start) FROM metric_windows mw JOIN services sv USING (service_id)
+		WHERE sv.name = $1 AND mw.window_start > $2 AND mw.window_start < $3 AND mw.request_count > 0`, svc, last, e.To).Scan(&back); err != nil {
+		return err
+	}
+	if back != nil {
+		e.To = *back
+	}
 	if windows > 0 {
 		s.LastWindow = storage.MetricEvidenceID(svc, last)
 	}
@@ -119,14 +130,14 @@ func silenceReport(e *Evidence) Report {
 	reasoning := fmt.Sprintf("%d calls were seen after it went quiet.", s.CallsSince)
 	switch {
 	case s.CallsSince >= 3 && failed >= 0.5:
-		r.Summary = fmt.Sprintf("%s most likely stopped or cannot be reached (%s confidence): %s of the calls to it have failed since it went quiet.", svc, confidence, percent(failed))
+		r.Summary = fmt.Sprintf("%s most likely stopped or cannot be reached (%s confidence): %s of the calls to it have failed since it went quiet.", svc, confidence, incidents.Percent(failed))
 		r.Hypotheses = append(r.Hypotheses, Hypothesis{Confidence: confidence, EvidenceIDs: ids, Reasoning: reasoning,
 			Description: fmt.Sprintf("%s is down or unreachable: %d of %d calls to it from %s failed after its last request.", svc, s.FailedSince, s.CallsSince, who)})
 		r.RecommendedChecks = append(r.RecommendedChecks,
 			fmt.Sprintf("Check whether %s is running, and read its own output from just before it stopped.", svc),
 			fmt.Sprintf("If it is running, check that %s can reach it over the network.", who))
 	case s.CallsSince >= 3 && failed <= 0.1:
-		r.Summary = fmt.Sprintf("%s most likely still works and only its telemetry stopped (%s confidence): %s of the calls to it have succeeded since.", svc, confidence, percent(1-failed))
+		r.Summary = fmt.Sprintf("%s most likely still works and only its telemetry stopped (%s confidence): %s of the calls to it have succeeded since.", svc, confidence, incidents.Percent(1-failed))
 		r.Hypotheses = append(r.Hypotheses, Hypothesis{Confidence: confidence, EvidenceIDs: ids, Reasoning: reasoning,
 			Description: fmt.Sprintf("%s still answers: %d of %d calls to it from %s succeeded after its last recorded request, so its telemetry is what stopped.", svc, s.CallsSince-s.FailedSince, s.CallsSince, who)})
 		r.RecommendedChecks = append(r.RecommendedChecks,

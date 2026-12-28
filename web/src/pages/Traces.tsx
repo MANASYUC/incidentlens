@@ -2,10 +2,13 @@ import { useState } from 'react'
 import { apiGet } from '../api/client'
 import type { TraceSummary } from '../api/types'
 import { usePoll } from '../api/usePoll'
+import { NoMatches, Pager, ServiceFilter, TextFilter } from '../components/Filters'
 import { Loadable, PageHeader, RangeSelect } from '../components/Status'
 import { ms, shortId, time } from '../format'
 import { href, navigate } from '../router'
-import { NoMatches, TextFilter } from '../components/Filters'
+
+// A trace this young may still be on its way, so nothing is missing yet.
+const arriving = (t: TraceSummary) => Date.now() - Date.parse(t.start_time) < 20_000
 
 type Page = { traces: TraceSummary[]; next_cursor: string | null }
 
@@ -22,58 +25,58 @@ export function Traces({ minutes, setMinutes, query }: { minutes: number; setMin
   )
   const set = (k: string, v: string) => {
     setCursors([])
-    const q = Object.fromEntries(query.entries())
-    navigate('traces', { ...q, [k]: v || undefined })
+    navigate('traces', { ...Object.fromEntries(query.entries()), [k]: v || undefined })
+  }
+  const clear = () => {
+    setCursors([])
+    navigate('traces')
   }
 
   return (
     <>
-      <PageHeader title="Traces" state={page}>
-        <TextFilter label="Service" placeholder="service" value={service} onCommit={(v) => set('service', v)} />
+      <PageHeader title="Traces" state={page} sub="Each trace is one request and every call it caused." />
+      <div className="filters">
+        <ServiceFilter value={service} onCommit={(v) => set('service', v)} />
         <select aria-label="Status" value={status} onChange={(e) => set('status', e.target.value)}>
-          <option value="">All</option>
-          <option value="error">Errors only</option>
+          <option value="">Any result</option>
+          <option value="error">Failed only</option>
         </select>
-        <TextFilter label="Minimum duration" placeholder="min ms" value={minDur} size={6} onCommit={(v) => set('min_duration_ms', v)} />
-        <RangeSelect value={minutes} onChange={setMinutes} />
-      </PageHeader>
-      <Loadable state={page} empty={(p) => p.traces.length === 0}
-        emptyView={service || status || minDur ? <NoMatches onClear={() => { setCursors([]); navigate('traces') }} /> : undefined}>
+        <TextFilter label="Minimum duration" placeholder="Slower than (ms)" value={minDur} size={14} onCommit={(v) => set('min_duration_ms', v)} />
+        <RangeSelect value={minutes} onChange={(m) => { setCursors([]); setMinutes(m) }} />
+      </div>
+      <Loadable state={page} empty={(p) => p.traces.length === 0} emptyView={service || status || minDur ? <NoMatches onClear={clear} /> : undefined}>
         {(p) => (
           <section className="panel">
-            <table>
+            <table className="stack">
               <thead>
                 <tr>
-                  <th>Start</th>
-                  <th>Trace</th>
-                  <th>Root</th>
+                  <th>Started</th>
+                  <th>Request</th>
+                  <th>Result</th>
+                  <th className="num">Took</th>
                   <th>Services</th>
                   <th className="num">Spans</th>
-                  <th className="num">Duration</th>
-                  <th>Status</th>
+                  <th>Trace</th>
                 </tr>
               </thead>
               <tbody>
                 {p.traces.map((t) => (
                   <tr key={t.trace_id}>
-                    <td>{time(t.start_time)}</td>
-                    <td><a href={href(`traces/${t.trace_id}`)} className="mono">{shortId(t.trace_id)}</a></td>
-                    <td>{t.root_service} <span className="muted">{t.root_operation}</span></td>
-                    <td>{t.services.join(', ')}</td>
-                    <td className="num">{t.span_count}</td>
-                    <td className="num">{ms(t.duration_ms)}</td>
+                    <td className="time">{time(t.start_time)}</td>
+                    <td className="wide"><a href={href(`traces/${t.trace_id}`)}><strong>{t.root_service}</strong> {t.root_operation}</a></td>
                     <td>
-                      {t.has_error ? <span className="pill bad">error</span> : <span className="pill ok">ok</span>}
-                      {!t.complete && <span className="pill warn" title="A span references a parent that was not received">incomplete</span>}
+                      {t.has_error ? <span className="pill bad">failed</span> : <span className="pill ok">ok</span>}
+                      {!t.complete && !arriving(t) && <span className="pill warn" title="A span refers to a parent that has not arrived">incomplete</span>}
                     </td>
+                    <td className="num" data-label="Took">{ms(t.duration_ms)}</td>
+                    <td data-label="Services">{t.services.join(', ')}</td>
+                    <td className="num" data-label="Spans">{t.span_count}</td>
+                    <td><a href={href(`traces/${t.trace_id}`)} className="mono">{shortId(t.trace_id)}</a></td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <div className="pager">
-              <button disabled={cursors.length === 0} onClick={() => setCursors(cursors.slice(0, -1))}>Newer</button>
-              <button disabled={!p.next_cursor} onClick={() => p.next_cursor && setCursors([...cursors, p.next_cursor])}>Older</button>
-            </div>
+            <Pager cursors={cursors} next={p.next_cursor} onChange={setCursors} />
           </section>
         )}
       </Loadable>

@@ -1,26 +1,32 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiGet, apiSend } from './api/client'
 import type { HealthResponse } from './api/health'
 import { SessionContext, useSessionState, type Session } from './api/session'
+import type { IncidentsResponse } from './api/types'
 import { usePoll } from './api/usePoll'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { Logo } from './components/Marks'
 import { SignInPage } from './components/SignIn'
+import { DEFAULT_RANGE, rangeOf } from './lib/range'
+import { Connect } from './pages/Connect'
 import { Demo } from './pages/Demo'
 import { IncidentDetail } from './pages/IncidentDetail'
 import { Incidents } from './pages/Incidents'
 import { Logs } from './pages/Logs'
 import { Overview } from './pages/Overview'
+import { Service } from './pages/Service'
 import { ServiceMap } from './pages/ServiceMap'
 import { TraceDetail } from './pages/TraceDetail'
 import { Traces } from './pages/Traces'
-import { href, useRoute } from './router'
+import { href, navigate, useRoute } from './router'
 
 const NAV = [
-  { path: '', label: 'Overview' },
+  { path: '', label: 'Overview', ranged: true },
   { path: 'incidents', label: 'Incidents' },
-  { path: 'map', label: 'Service map' },
-  { path: 'traces', label: 'Traces' },
-  { path: 'logs', label: 'Logs' },
+  { path: 'map', label: 'Service map', ranged: true },
+  { path: 'traces', label: 'Traces', ranged: true },
+  { path: 'logs', label: 'Logs', ranged: true },
+  { path: 'connect', label: 'Connect an app' },
   { path: 'demo', label: 'Demo controls' },
 ]
 
@@ -38,53 +44,91 @@ export default function App() {
 
 function Dashboard({ session, onSignOut }: { session: Session | undefined; onSignOut: () => void }) {
   const route = useRoute()
-  const [minutes, setMinutes] = useState(15)
-  const ready = usePoll((signal) => apiGet<HealthResponse>('/readyz', undefined, signal), [], 10000)
   const [section, id] = route.path
-  const page = { minutes, setMinutes, query: route.query }
+  // The time range lives in the URL, so a link shows what its sender saw, and
+  // is remembered from page to page.
+  const [kept, setKept] = useState(DEFAULT_RANGE)
+  const asked = rangeOf(route.query.get('minutes'))
+  if (asked && asked !== kept) setKept(asked)
+  const minutes = asked ?? kept
+  const setMinutes = (m: number) => {
+    setKept(m)
+    navigate(route.path.map(encodeURIComponent).join('/'), { ...Object.fromEntries(route.query.entries()), minutes: String(m) })
+  }
+  const ready = usePoll((signal) => apiGet<HealthResponse>('/readyz', undefined, signal), [], 10000)
+  const active = usePoll((signal) => apiGet<IncidentsResponse>('/v1/incidents', { status: 'active', limit: 50 }, signal), [])
+  const open = active.data?.incidents.length ?? 0
 
+  useEffect(() => {
+    document.title = `${open ? `(${open}) ` : ''}IncidentLens`
+  }, [open])
+  const page = route.path.join('/')
+  const nav = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    // On a phone the links are one scrolling row; keep the current one in it.
+    const [row, link] = [nav.current, nav.current?.querySelector<HTMLElement>('[aria-current]')]
+    if (row && link) row.scrollLeft = link.offsetLeft - (row.clientWidth - link.clientWidth) / 2
+  }, [page])
+
+  const props = { minutes, setMinutes, query: route.query }
   let body
   switch (section ?? '') {
+    case 'services':
+      body = id ? <Service name={id} {...props} /> : <Overview {...props} active={active} />
+      break
     case 'map':
-      body = <ServiceMap {...page} />
+      body = <ServiceMap {...props} />
       break
     case 'traces':
-      body = id ? <TraceDetail traceId={id} /> : <Traces {...page} />
+      body = id ? <TraceDetail traceId={id} /> : <Traces {...props} />
       break
     case 'incidents':
-      body = id ? <IncidentDetail id={id} /> : <Incidents />
+      body = id ? <IncidentDetail id={id} /> : <Incidents query={route.query} />
+      break
+    case 'connect':
+      body = <Connect />
       break
     case 'demo':
       body = <Demo />
       break
     case 'logs':
-      body = <Logs {...page} />
+      body = <Logs {...props} />
       break
     default:
-      body = <Overview {...page} />
+      body = <Overview {...props} active={active} />
   }
 
   const apiOk = ready.data?.status === 'ok' && !ready.error
+  const range = kept === DEFAULT_RANGE ? undefined : { minutes: String(kept) }
+  const here = section === 'services' ? '' : (section ?? '')
   return (
     <div className="layout">
-      <nav className="sidebar">
-        <div className="brand">IncidentLens</div>
-        {NAV.filter((n) => n.path !== 'demo' || session?.demo !== false).map((n) => (
-          <a key={n.label} href={href(n.path)} className={(section ?? '') === n.path ? 'active' : ''}>
-            {n.label}
-          </a>
-        ))}
-        <div className={`api-status ${apiOk ? 'good' : 'bad'}`} title={ready.error?.message}>
-          ● API {apiOk ? 'connected' : ready.loading ? 'connecting' : 'unreachable'}
+      <nav className="sidebar" aria-label="Main">
+        <a className="brand" href={href('')}>
+          <Logo /> IncidentLens
+        </a>
+        <div className="nav-links" ref={nav}>
+          {NAV.filter((n) => n.path !== 'demo' || session?.demo !== false).map((n) => (
+            <a key={n.label} href={href(n.path, n.ranged ? range : undefined)} aria-current={here === n.path ? 'page' : undefined}>
+              {n.label}
+              {n.path === 'incidents' && open > 0 && <span className="badge" aria-label={`${open} active`}>{open}</span>}
+            </a>
+          ))}
         </div>
-        {session && session.role !== 'none' && (
-          <button className="signout small" onClick={onSignOut}>
-            Sign out ({session.role})
-          </button>
-        )}
+        <div className="nav-foot">
+          {!apiOk && !ready.loading && (
+            <p role="alert">No connection to the server. Trying again.</p>
+          )}
+          {session && session.role !== 'none' && (
+            <button className="signout" onClick={onSignOut} title={session.role === 'admin' ? 'You can also run investigations and close incidents' : 'You can look, but not change anything'}>
+              Sign out ({session.role})
+            </button>
+          )}
+        </div>
       </nav>
       <main className="content">
-        <ErrorBoundary key={route.path.join('/')}>{body}</ErrorBoundary>
+        <ErrorBoundary key={page}>{body}</ErrorBoundary>
       </main>
     </div>
   )
