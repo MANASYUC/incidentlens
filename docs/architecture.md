@@ -147,6 +147,13 @@ Two minutes after an incident ends, the worker saves its evidence-only report, b
 `internal/alerts` reads the incident timeline as an outbox: the event and the need to announce it are one committed row. Each address has its own queue with leases,
 retries and a stable message ID ([ADR 0013](decisions/0013-alerts.md)).
 
+## The API and its own metrics
+
+`internal/httpapi/routes.go` lists every operation once: path, access, parameters and types.
+The server registers its routes from that list and `openapi.go` describes the same list, so
+`docs/openapi.json` cannot differ from what runs. `observe.go` gives each request an ID, counts it
+for `GET /metrics`, and turns a panic into a logged 500 ([ADR 0014](decisions/0014-api-description-and-metrics.md)).
+
 ## Access and release (Phase 7)
 
 - Separate credentials for sending, reading and acting, denied by default: [ADR 0008](decisions/0008-access-control.md).

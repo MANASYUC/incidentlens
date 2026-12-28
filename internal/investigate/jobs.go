@@ -132,7 +132,7 @@ func (j *Jobs) Get(ctx context.Context, id int64) (*Investigation, error) {
 		return nil, err
 	}
 	if len(ev) > 0 {
-		inv.Evidence = &Evidence{}
+		inv.Evidence = newEvidence()
 		if err := json.Unmarshal(ev, inv.Evidence); err != nil {
 			return nil, err
 		}

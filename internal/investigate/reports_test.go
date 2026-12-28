@@ -46,6 +46,12 @@ func TestEndedIncidentKeepsItsReport(t *testing.T) {
 	if ps := Validate(got.Report, got.Evidence); len(ps) != 0 {
 		t.Errorf("saved report fails validation: %v", ps)
 	}
+	// A report from before a list was added to the evidence reads as an empty
+	// list, not as null.
+	s.exec(`UPDATE incident_reports SET evidence = evidence - 'releases' - 'exceptions'`)
+	if old, err := r.Saved(ctx, s.incident); err != nil || old.Evidence.Releases == nil || old.Evidence.Exceptions == nil {
+		t.Errorf("older report = %+v, %v", old, err)
+	}
 	if none, err := r.Saved(ctx, 999); none != nil || err != nil {
 		t.Errorf("unknown incident = %v, %v", none, err)
 	}

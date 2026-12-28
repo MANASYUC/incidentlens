@@ -35,16 +35,10 @@ func (c *Collector) Collect(ctx context.Context, incidentID int64) (*Evidence, e
 	}
 	inc := d.Incident
 	c = &Collector{pool: c.pool, incidents: c.incidents, rules: c.rules.For(inc.Service), all: c.all}
-	e := &Evidence{
-		Incident: inc,
-		From:     inc.FirstWindow.Add(-storage.WindowSize),
-		To:       inc.LastWindow.Add(2 * storage.WindowSize),
-		Rules:    RuleSummary{MaxErrorRate: c.rules.MaxErrorRate, MaxP95Ms: c.rules.MaxP95Ms},
-		Baseline: Baseline{IDs: []string{}},
-		Problem:  []string{}, Causes: []Cause{}, Logs: []LogGroup{}, Windows: []MetricWindow{},
-		Dependencies: []Dependency{}, Callers: []Dependency{}, Related: []RelatedIncident{}, Gaps: []string{},
-		Exceptions: []ErrorGroup{}, Releases: []Release{},
-	}
+	e := newEvidence()
+	e.Incident = inc
+	e.From, e.To = inc.FirstWindow.Add(-storage.WindowSize), inc.LastWindow.Add(2*storage.WindowSize)
+	e.Rules = RuleSummary{MaxErrorRate: c.rules.MaxErrorRate, MaxP95Ms: c.rules.MaxP95Ms}
 	steps := []func(context.Context, *Evidence) error{
 		c.metrics, c.causes, c.exceptions, c.releases, c.logs, c.dependencies,
 	}
@@ -106,7 +100,7 @@ func (c *Collector) metrics(ctx context.Context, e *Evidence) error {
 			e.Baseline.IDs = append(e.Baseline.IDs, id)
 			continue
 		}
-		mw := MetricWindow{ID: id, WindowStart: w.Start, RequestCount: w.RequestCount,
+		mw := EvidenceWindow{ID: id, WindowStart: w.Start, RequestCount: w.RequestCount,
 			ErrorRate: w.ErrorRate(), P95Ms: w.P95Ms, Unhealthy: judged == incidents.Unhealthy.String()}
 		if mw.Unhealthy {
 			errs = errs || mw.ErrorRate > c.rules.MaxErrorRate

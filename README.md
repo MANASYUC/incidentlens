@@ -11,6 +11,7 @@ trace and log behind each claim. Claude can write the investigation too, and any
 **What it does**
 
 - **Takes standard telemetry.** OTLP over HTTP from any OpenTelemetry SDK or Collector. No special agent.
+- **Fits in with other tools.** The API is described in the [OpenAPI format](docs/openapi.json), and `/metrics` gives IncidentLens's own health in the Prometheus format.
 - **Does not lose accepted data.** Batches go through a durable queue in PostgreSQL. Workers can be killed mid-batch and retries never double-count.
 - **Stays quiet.** It takes two bad 30-second windows and at least three failed or slow requests to open an incident, and three good windows to close it. A lasting problem stays one incident.
 - **Quotes the code.** Exceptions keep their type, message and stack trace, and reports group them by cause.

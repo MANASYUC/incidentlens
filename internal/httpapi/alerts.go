@@ -7,16 +7,6 @@ import (
 	"github.com/MANASYUC/incidentlens/internal/alerts"
 )
 
-func (s *Server) registerAlerts(mux *http.ServeMux) {
-	if s.deps.Alerts == nil {
-		return
-	}
-	mux.HandleFunc("GET /v1/alerts", s.handleAlerts)
-	if s.auth.AdminToken != "" {
-		mux.Handle("POST /v1/alerts/test", s.auth.requireAdmin(s.handleTestAlert))
-	}
-}
-
 // AlertsResponse is GET /v1/alerts. It says where alerts go only by kind and
 // host, because the whole address is a secret.
 type AlertsResponse struct {

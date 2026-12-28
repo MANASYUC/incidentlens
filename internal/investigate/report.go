@@ -114,7 +114,7 @@ func impact(e *Evidence) Statement {
 	svc := e.Incident.Service
 	var parts []string
 	ids := []string{} // never null in JSON, even with no telemetry left
-	if peak := peakWindow(e, func(w MetricWindow) float64 { return w.ErrorRate }); peak != nil && hasProblem(e, "errors") {
+	if peak := peakWindow(e, func(w EvidenceWindow) float64 { return w.ErrorRate }); peak != nil && hasProblem(e, "errors") {
 		s := fmt.Sprintf("error rate peaked at %s", incidents.Percent(peak.ErrorRate))
 		if e.Baseline.ErrorRate != nil {
 			s += fmt.Sprintf(" against a baseline of %s", incidents.Percent(*e.Baseline.ErrorRate))
@@ -122,7 +122,7 @@ func impact(e *Evidence) Statement {
 		parts = append(parts, s)
 		ids = append(ids, peak.ID)
 	}
-	if peak := peakWindow(e, func(w MetricWindow) float64 { return deref(w.P95Ms) }); peak != nil && hasProblem(e, "latency") {
+	if peak := peakWindow(e, func(w EvidenceWindow) float64 { return deref(w.P95Ms) }); peak != nil && hasProblem(e, "latency") {
 		s := fmt.Sprintf("p95 latency peaked at %s", ms(deref(peak.P95Ms)))
 		if e.Baseline.P95Ms != nil {
 			s += fmt.Sprintf(" against a baseline of %s", ms(*e.Baseline.P95Ms))
@@ -298,8 +298,8 @@ func topLog(e *Evidence) *LogGroup {
 	return nil
 }
 
-func peakWindow(e *Evidence, f func(MetricWindow) float64) *MetricWindow {
-	var best *MetricWindow
+func peakWindow(e *Evidence, f func(EvidenceWindow) float64) *EvidenceWindow {
+	var best *EvidenceWindow
 	for i := range e.Windows {
 		if best == nil || f(e.Windows[i]) > f(*best) {
 			best = &e.Windows[i]

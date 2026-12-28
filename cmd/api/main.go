@@ -90,7 +90,7 @@ func run(logger *slog.Logger) error {
 		(&otlp.Receiver{Queue: q, Logger: logger}).Routes(otlpMux)
 		otlpSrv = &http.Server{
 			Addr:              cfg.OTLPAddr,
-			Handler:           httpapi.RequireBearer(cfg.IngestToken, otlpMux),
+			Handler:           api.Observe("/otlp", httpapi.RequireBearer(cfg.IngestToken, otlpMux)),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       30 * time.Second,
 			WriteTimeout:      30 * time.Second,

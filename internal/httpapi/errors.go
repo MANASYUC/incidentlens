@@ -48,14 +48,9 @@ func (s *Server) requestID(next http.Handler) http.Handler {
 	})
 }
 
-// requireIngestToken guards ingestion. An unset token disables auth, which
-// is only acceptable for local experiments; main logs a warning then.
-func (s *Server) requireIngestToken(next http.Handler) http.Handler {
-	return RequireBearer(s.deps.IngestToken, next)
-}
-
 // RequireBearer checks "Authorization: Bearer <token>" in constant time.
-// An empty token lets everything through.
+// An empty token lets everything through, which is only acceptable for local
+// experiments; main logs a warning then.
 func RequireBearer(token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {

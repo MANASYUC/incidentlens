@@ -68,6 +68,30 @@ From another container on the same machine, use `http://host.docker.internal:808
 
 A worker that dies in the middle of a batch loses nothing: its claim runs out after 30 seconds and the batch is processed again.
 
+### Watch IncidentLens itself
+
+`GET /api/metrics` gives IncidentLens's own numbers in the format that Prometheus, Grafana Agent, Datadog and most other monitors read. It needs the dashboard token. For Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: incidentlens
+    metrics_path: /api/metrics
+    authorization: {credentials_file: /etc/prometheus/incidentlens-token}
+    static_configs: [{targets: ["localhost:8088"]}]
+```
+
+| Number | Worth a warning when |
+| --- | --- |
+| `up` (made by Prometheus) | 0: the API does not answer |
+| `incidentlens_database_up` | 0: the API runs, but its database does not answer |
+| `incidentlens_ingest_oldest_pending_seconds` | Above 60 for 5 minutes: the worker is down or too slow, so incidents are found late |
+| `incidentlens_ingest_batches{state="failed"}` | It grows: telemetry was given up |
+| `incidentlens_alerts_last_24h{state="failed"}` | Above 0: an alert reached nobody |
+| `incidentlens_http_requests_total`, `incidentlens_http_request_duration_seconds` | Many answers with a 5xx `code`, or slow ones. Counted since the API started, by `route` |
+| `incidentlens_incidents_active` | For a graph beside your own numbers. IncidentLens sends its own [alerts](#alerts) |
+
+Watch it from another machine if you can: a monitor on the same host goes down together with it.
+
 ## Data kept
 
 | Data | Kept for |

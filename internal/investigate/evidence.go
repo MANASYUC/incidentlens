@@ -38,8 +38,8 @@ type Evidence struct {
 	// as unhealthy.
 	Rules RuleSummary `json:"rules"`
 
-	Baseline Baseline       `json:"baseline"`
-	Windows  []MetricWindow `json:"windows"`
+	Baseline Baseline         `json:"baseline"`
+	Windows  []EvidenceWindow `json:"windows"`
 	// Problem is what made the windows unhealthy: "errors", "latency" or both.
 	// It is "silence" for a service that stopped reporting.
 	Problem []string `json:"problem"`
@@ -70,6 +70,17 @@ type Evidence struct {
 	Gaps []string `json:"gaps"`
 }
 
+// newEvidence has empty lists, so that none of them is null in JSON, also
+// when stored evidence is read that is older than one of the lists.
+func newEvidence() *Evidence {
+	return &Evidence{
+		Baseline: Baseline{IDs: []string{}},
+		Problem:  []string{}, Causes: []Cause{}, Logs: []LogGroup{}, Windows: []EvidenceWindow{},
+		Dependencies: []Dependency{}, Callers: []Dependency{}, Related: []RelatedIncident{}, Gaps: []string{},
+		Exceptions: []ErrorGroup{}, Releases: []Release{},
+	}
+}
+
 // RuleSummary is the subset of detector rules a reader needs.
 type RuleSummary struct {
 	MaxErrorRate float64 `json:"max_error_rate"`
@@ -86,8 +97,8 @@ type Baseline struct {
 	IDs   []string `json:"ids"`
 }
 
-// MetricWindow is one 30-second window of the incident's service.
-type MetricWindow struct {
+// EvidenceWindow is one 30-second window of the incident's service.
+type EvidenceWindow struct {
 	ID           string    `json:"id"`
 	WindowStart  time.Time `json:"window_start"`
 	RequestCount int       `json:"request_count"`

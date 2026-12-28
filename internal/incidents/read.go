@@ -108,6 +108,14 @@ func (s *Store) List(ctx context.Context, status string, limit int) ([]Incident,
 	return out, rows.Err()
 }
 
+// CountActive says how many incidents are open and how many are recovering.
+func (s *Store) CountActive(ctx context.Context) (open, recovering int, err error) {
+	err = s.pool.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE status = 'open'), count(*) FILTER (WHERE status = 'recovering')
+		FROM incidents WHERE status <> 'resolved'`).Scan(&open, &recovering)
+	return open, recovering, err
+}
+
 // Get returns one incident with its timeline, related incidents and sample traces.
 func (s *Store) Get(ctx context.Context, id int64) (*Detail, error) {
 	inc, err := scanIncident(s.pool.QueryRow(ctx, `

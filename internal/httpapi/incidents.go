@@ -14,37 +14,17 @@ import (
 	"github.com/MANASYUC/incidentlens/internal/storage"
 )
 
-func (s *Server) registerIncidents(mux *http.ServeMux) {
-	if s.deps.Incidents != nil {
-		mux.HandleFunc("GET /v1/incidents", s.handleIncidents)
-		mux.HandleFunc("GET /v1/incidents/{id}", s.handleIncident)
-		if s.auth.AdminToken != "" {
-			mux.Handle("POST /v1/incidents/{id}/close", s.auth.requireAdmin(s.handleCloseIncident))
-		}
-	}
-	if s.deps.Evidence != nil {
-		mux.HandleFunc("GET /v1/incidents/{id}/report", s.handleReport)
-	}
-	if s.deps.Investigations != nil {
-		mux.HandleFunc("GET /v1/incidents/{id}/investigations", s.handleInvestigations)
-		mux.HandleFunc("GET /v1/investigations/{id}", s.handleInvestigation)
-		// A model call costs money, so starting one needs the admin token.
-		if s.auth.AdminToken != "" {
-			mux.Handle("POST /v1/incidents/{id}/investigations", s.auth.requireAdmin(s.handleStartInvestigation))
-		}
-	}
-	if s.demoEnabled() {
-		mux.HandleFunc("GET /v1/demo/status", s.handleDemoStatus)
-		mux.Handle("POST /v1/demo/scenarios", s.auth.requireAdmin(s.handleStartScenario))
-		mux.Handle("POST /v1/demo/reset", s.auth.requireAdmin(s.handleDemoReset))
-	}
-}
-
 func (s *Server) demoEnabled() bool {
 	return s.deps.Scenarios != nil && s.auth.AdminToken != ""
 }
 
 var incidentStatuses = map[string]bool{"": true, "active": true, "open": true, "recovering": true, "resolved": true}
+
+// IncidentsResponse is GET /v1/incidents.
+type IncidentsResponse struct {
+	Incidents []incidents.Incident `json:"incidents"`
+	Rules     RulesResponse        `json:"rules"`
+}
 
 func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 	status := r.URL.Query().Get("status")
@@ -61,7 +41,7 @@ func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"incidents": out, "rules": s.rules("")})
+	writeJSON(w, http.StatusOK, IncidentsResponse{out, s.rules("")})
 }
 
 // RulesResponse are the detector's limits, as they apply to one service.
@@ -160,6 +140,12 @@ func (s *Server) handleCloseIncident(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// IncidentResponse is GET /v1/incidents/{id}.
+type IncidentResponse struct {
+	*incidents.Detail
+	Rules RulesResponse `json:"rules"`
+}
+
 func (s *Server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	id, ok := incidentID(w, r)
 	if !ok {
@@ -174,10 +160,13 @@ func (s *Server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, struct {
-		*incidents.Detail
-		Rules RulesResponse `json:"rules"`
-	}{d, s.rules(d.Service)})
+	writeJSON(w, http.StatusOK, IncidentResponse{d, s.rules(d.Service)})
+}
+
+// DemoStatusResponse is GET /v1/demo/status.
+type DemoStatusResponse struct {
+	Scenarios []scenarios.Scenario `json:"scenarios"`
+	Runs      []scenarios.Run      `json:"runs"`
 }
 
 func (s *Server) handleDemoStatus(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +175,7 @@ func (s *Server) handleDemoStatus(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"scenarios": scenarios.Catalog(), "runs": runs})
+	writeJSON(w, http.StatusOK, DemoStatusResponse{scenarios.Catalog(), runs})
 }
 
 // StartScenarioRequest is the body of POST /v1/demo/scenarios.
@@ -220,6 +209,11 @@ func (s *Server) handleStartScenario(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ResetResponse is POST /v1/demo/reset.
+type ResetResponse struct {
+	Status string `json:"status"`
+}
+
 func (s *Server) handleDemoReset(w http.ResponseWriter, r *http.Request) {
 	if err := s.deps.Scenarios.Reset(r.Context()); err != nil {
 		s.logger.Error("demo reset failed", "err", err)
@@ -227,7 +221,7 @@ func (s *Server) handleDemoReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logger.Info("demo reset")
-	writeJSON(w, http.StatusOK, map[string]string{"status": "reset"})
+	writeJSON(w, http.StatusOK, ResetResponse{"reset"})
 }
 
 // InvestigationsResponse is GET /v1/incidents/{id}/investigations.

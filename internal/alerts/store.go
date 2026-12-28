@@ -57,6 +57,14 @@ func (s *Store) List(ctx context.Context, incident int64, limit int) ([]Alert, e
 	})
 }
 
+// CountLastDay counts the alerts of the last 24 hours by state.
+func (s *Store) CountLastDay(ctx context.Context) (pending, sent, failed int, err error) {
+	err = s.pool.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE state = 'pending'), count(*) FILTER (WHERE state = 'sent'), count(*) FILTER (WHERE state = 'failed')
+		FROM alerts WHERE created_at > now() - interval '24 hours'`).Scan(&pending, &sent, &failed)
+	return pending, sent, failed, err
+}
+
 // SendTest queues a test message for every address in use and returns how
 // many addresses there are. One that has a test on its way, or had one within
 // the last ten seconds, does not get another.

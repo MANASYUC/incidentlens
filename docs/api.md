@@ -1,13 +1,15 @@
 # API reference
 
-Base URL: `http://localhost:8080`. All responses are JSON. Every response carries `X-Request-ID`.
+Base URL: `http://localhost:8088/api` for the release, `http://localhost:8080` for the development stack. All responses are JSON, except `/metrics`. Every response carries `X-Request-ID`.
+
+**Machine-readable:** [openapi.json](openapi.json) describes every endpoint, parameter and field in the OpenAPI 3.1 format. A running server gives it out at `GET /v1/openapi.json`. Import it into Postman, Insomnia or Swagger UI, or make a client from it. It is made from the server's own list of routes and types, and a test compares it with real answers ([ADR 0014](decisions/0014-api-description-and-metrics.md)).
 
 ## Access
 
 | Credential | Can | Sent as |
 | --- | --- | --- |
 | `INGEST_TOKEN` | Send telemetry, nothing else | `Authorization: Bearer` |
-| `DASHBOARD_TOKEN` | Read everything under `/v1` | `Authorization: Bearer`, or a session |
+| `DASHBOARD_TOKEN` | Read everything under `/v1`, and `/metrics` | `Authorization: Bearer`, or a session |
 | `ADMIN_TOKEN` | Read, start AI investigations, close incidents, control the demo | `Authorization: Bearer`, or a session |
 
 Everything except `/healthz`, `/readyz` and `/v1/session` needs a credential by default.
@@ -43,6 +45,8 @@ When `DASHBOARD_TOKEN` is unset (the local development stack) reads are open.
 | --- | --- | --- |
 | GET | `/healthz` | Process liveness |
 | GET | `/readyz` | 503 if PostgreSQL is unreachable |
+| GET | `/metrics` | IncidentLens's own health in the Prometheus text format. See [Watch IncidentLens itself](runbook.md#watch-incidentlens-itself) |
+| GET | `/v1/openapi.json` | This API in the OpenAPI format |
 | GET | `/v1/session` | `{auth_required, role, demo}` for this caller |
 | POST | `/v1/session` | `{"token": "…"}`. Sets an HttpOnly session cookie that lasts 12 hours |
 | DELETE | `/v1/session` | Signs out this browser |

@@ -40,6 +40,9 @@ check "telemetry is accepted"             200 "$(code -K "$tmp/auth" -X POST -H 
 bearer "$DASHBOARD_TOKEN"
 i=0; until [ "$(code -K "$tmp/auth" "$URL/api/v1/traces/$trace")" = 200 ] || [ $i -ge 20 ]; do i=$((i+1)); sleep 0.5; done
 check "the trace can be read back"        200 "$(code -K "$tmp/auth" "$URL/api/v1/traces/$trace")"
+check "the API describes itself"          200 "$(code -K "$tmp/auth" "$URL/api/v1/openapi.json")"
+check "its own metrics can be read"       200 "$(code -K "$tmp/auth" "$URL/api/metrics")"
+grep -q '^incidentlens_database_up 1$' "$tmp/body" || { echo "FAIL  the metrics do not say that the database is up"; cat "$tmp/body"; exit 1; }
 check "a viewer cannot start actions"     403 "$(code -K "$tmp/auth" -X POST "$URL/api/v1/incidents/1/investigations")"
 if [ -z "${DEMO_CHECKOUT_URL:-}" ]; then
   check "demo controls do not exist"      404 "$(code -K "$tmp/auth" "$URL/api/v1/demo/status")"
