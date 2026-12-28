@@ -108,7 +108,7 @@ services:
     depends_on: { migrate: { condition: service_completed_successfully } }
 
   migrate:
-    image: migrate/migrate:v4.18.3
+    image: migrate/migrate:v4.20.1
     command:
       - -path=/migrations
       - -database=postgres://incidentlens:${POSTGRES_PASSWORD}@postgres:5432/incidentlens?sslmode=disable
