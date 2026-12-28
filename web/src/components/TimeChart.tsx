@@ -38,7 +38,7 @@ export default function TimeChart({ title, data, series, from, to, format, limit
           {shade && <ReferenceArea x1={Math.max(shade.from, data[0]?.t ?? from)} x2={Math.min(shade.to, to)} fill="var(--bad-mark)" fillOpacity={0.12} strokeOpacity={0} />}
           {near && (
             <ReferenceLine y={limit} stroke="var(--ink-soft)" strokeDasharray="5 4"
-              label={{ value: `limit ${format(limit)}`, position: 'insideTopRight', fill: 'var(--ink-soft)', fontSize: 12, dy: -18 }} />
+              label={{ value: `limit ${format(limit)}`, position: 'insideTopLeft', fill: 'var(--ink-soft)', fontSize: 12, dy: -18 }} />
           )}
           <Tooltip isAnimationActive={false} cursor={{ stroke: 'var(--axis)' }} content={({ active, payload, label }) =>
             active && payload?.length ? (

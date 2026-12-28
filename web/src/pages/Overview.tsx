@@ -47,6 +47,9 @@ export function Overview({ minutes, setMinutes, active }: {
               <h2>Services</h2>
               <ServiceTable services={own} windows={metrics.data?.windows ?? []} rules={d.rules} from={from} to={to} minutes={minutes} />
               <StripKey />
+              <p className="note">
+                "Now" is the detector's latest verdict. Requests, failures and p95 cover the {rangeWords(minutes)}.
+              </p>
               {others.length > 0 && (
                 <p className="note">
                   Also called by these services, but not sending telemetry of {others.length === 1 ? 'its' : 'their'} own:{' '}
