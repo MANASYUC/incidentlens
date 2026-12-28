@@ -1,169 +1,245 @@
-import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Suspense, type ReactNode } from 'react'
 import { apiGet } from '../api/client'
-import type { Incident, IngestionStats, MetricWindow, ServiceSummary } from '../api/types'
-import { usePoll } from '../api/usePoll'
+import type { Incident, IncidentsResponse, IngestionStats, MetricWindow, ReportResponse, Rules, ServicesResponse, ServiceSummary } from '../api/types'
+import { usePoll, type PollState } from '../api/usePoll'
+import { TimeChart } from '../components/charts'
 import { HealthBadge, StatusPill } from '../components/Health'
-import { Loadable, PageHeader, RangeSelect } from '../components/Status'
-import { ago, ms, num, pct, time, windowLabel } from '../format'
-import { axisProps, legendProps, tooltipProps } from '../components/chart'
+import { Mark } from '../components/Marks'
+import { Freshness, Loadable, RangeSelect } from '../components/Status'
+import { Strip, StripKey } from '../components/Strip'
+import { count, ms, num, pct, when } from '../format'
+import { duration } from '../lib/incidents'
+import { rangeWords } from '../lib/range'
+import { headline, healthReason, type Headline as Words } from '../lib/status'
+import { rows, settled, strip } from '../lib/strip'
 import { href } from '../router'
 
-const COLORS = ['#2563eb', '#db2777', '#16a34a', '#d97706', '#7c3aed', '#0891b2']
+type Metrics = { windows: MetricWindow[] }
 
-export function Overview({ minutes, setMinutes }: { minutes: number; setMinutes: (m: number) => void }) {
-  const services = usePoll(
-    (signal) => apiGet<{ services: ServiceSummary[] }>('/v1/services', { minutes }, signal),
-    [minutes],
-  )
-  const metrics = usePoll(
-    (signal) => apiGet<{ windows: MetricWindow[] }>('/v1/metrics', { minutes }, signal),
-    [minutes],
-  )
+export function Overview({ minutes, setMinutes, active }: {
+  minutes: number
+  setMinutes: (m: number) => void
+  active: PollState<IncidentsResponse>
+}) {
+  const services = usePoll((signal) => apiGet<ServicesResponse>('/v1/services', { minutes }, signal), [minutes])
+  const metrics = usePoll((signal) => apiGet<Metrics>('/v1/metrics', { minutes }, signal), [minutes])
   const ingestion = usePoll((signal) => apiGet<IngestionStats>('/v1/ingestion', undefined, signal), [])
-  const active = usePoll(
-    (signal) => apiGet<{ incidents: Incident[] }>('/v1/incidents', { status: 'active', limit: 20 }, signal),
-    [],
-  )
+  const past = usePoll((signal) => apiGet<IncidentsResponse>('/v1/incidents', { status: 'resolved', limit: 5 }, signal), [], 15000)
+
+  const incidents = active.data?.incidents ?? []
+  const { from, to } = settled(metrics.updatedAt?.getTime() ?? 0, minutes)
 
   return (
-    <>
-      <PageHeader title="Overview" state={services}>
-        <RangeSelect value={minutes} onChange={setMinutes} />
-      </PageHeader>
+    <Loadable state={services} empty={(d) => d.services.length === 0 && incidents.length === 0} emptyView={<Welcome />}>
+      {(d) => {
+        const own = d.services.filter((s) => s.instrumented)
+        const others = d.services.filter((s) => !s.instrumented)
+        return (
+          <>
+            <Headline services={d.services} active={active}>
+              <Freshness state={services} />
+              <RangeSelect value={minutes} onChange={setMinutes} />
+            </Headline>
 
-      {active.data && active.data.incidents.length > 0 && <ActiveIncidents incidents={active.data.incidents} />}
+            {incidents.length > 0 && <Active incidents={incidents} />}
 
-      <Loadable state={services} empty={(d) => d.services.length === 0}>
-        {(d) => <ServiceTable services={d.services} />}
-      </Loadable>
+            <section className="panel">
+              <h2>Services</h2>
+              <ServiceTable services={own} windows={metrics.data?.windows ?? []} rules={d.rules} from={from} to={to} minutes={minutes} />
+              <StripKey />
+              <p className="note">
+                "Now" is the detector's latest verdict. Requests, failures and p95 cover the {rangeWords(minutes)}.
+              </p>
+              {others.length > 0 && (
+                <p className="note">
+                  Also called by these services, but not sending telemetry of {others.length === 1 ? 'its' : 'their'} own:{' '}
+                  {others.map((s) => s.name).join(', ')}.
+                </p>
+              )}
+            </section>
 
-      <Loadable state={metrics} empty={(d) => d.windows.length === 0}>
-        {(d) => <Charts windows={d.windows} />}
-      </Loadable>
+            {metrics.data && metrics.data.windows.length > 0 && (
+              <Charts services={own} windows={metrics.data.windows} rules={d.rules} from={from} to={to} />
+            )}
 
-      <Loadable state={ingestion}>{(s) => <IngestionPanel s={s} />}</Loadable>
-    </>
-  )
-}
-
-function ServiceTable({ services }: { services: ServiceSummary[] }) {
-  return (
-    <section className="panel">
-      <h2>Services <span className="muted small">totals for the selected range</span></h2>
-      <table>
-        <thead>
-          <tr>
-            <th>Service</th>
-            <th title="The detector's verdict from the latest 30-second windows">Health now</th>
-            <th className="num">Requests/s</th>
-            <th className="num" title="Averaged over the whole selected range">Error rate</th>
-            <th className="num">p95</th>
-            <th>Last telemetry</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {services.map((s) => (
-            <tr key={s.name}>
-              <td>
-                <strong>{s.name}</strong>
-                {!s.instrumented && <span className="pill muted small">dependency</span>}
-              </td>
-              <td>{s.instrumented ? <HealthBadge health={s.health} reason={s.health_reason} incidentId={s.active_incident_id} /> : '—'}</td>
-              <td className="num">{s.instrumented ? num(s.rps) : '—'}</td>
-              <td className={`num ${s.error_rate && s.error_rate > 0.05 ? 'bad' : ''}`}>{pct(s.error_rate)}</td>
-              <td className="num">{ms(s.p95_ms)}</td>
-              <td>{s.instrumented ? ago(s.last_span_at) : 'observed via callers'}</td>
-              <td>{s.instrumented && <a href={href('traces', { service: s.name })}>Traces</a>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+            {past.data && past.data.incidents.length > 0 && <Past incidents={past.data.incidents} />}
+            {ingestion.data && <Ingestion s={ingestion.data} />}
+          </>
+        )
+      }}
+    </Loadable>
   )
 }
 
-function ActiveIncidents({ incidents }: { incidents: Incident[] }) {
+function Headline({ services, active, children }: { services: ServiceSummary[]; active: PollState<IncidentsResponse>; children: ReactNode }) {
+  // Never say "healthy" before knowing whether an incident is open.
+  const h: Words = active.data
+    ? headline(services, active.data.incidents)
+    : { tone: 'muted', title: active.error ? 'Could not check for incidents' : 'Checking…', detail: active.error?.message }
   return (
-    <section className="panel bad" role="alert">
-      <h2>
-        {incidents.length} active incident{incidents.length === 1 ? '' : 's'}
-      </h2>
-      <div className="banner">
-        {incidents.map((i) => (
-          <a key={i.incident_id} href={href(`incidents/${i.incident_id}`)} className="pill bad">
-            #{i.incident_id} {i.title} · opened {ago(i.opened_at)} <StatusPill status={i.status} />
-          </a>
-        ))}
+    <header className="page-header headline">
+      <div aria-live="polite">
+        <h1>
+          <Mark tone={h.tone} size={30} /> {h.title}
+        </h1>
+        {h.detail && <p className="sub">{h.detail}</p>}
       </div>
-    </section>
+      <div className="header-tools">{children}</div>
+    </header>
   )
 }
 
-// pivot turns per-service windows into one row per window for Recharts.
-function pivot(windows: MetricWindow[], value: (w: MetricWindow) => number | null) {
-  const rows = new Map<string, Record<string, number | string | null>>()
-  for (const w of windows) {
-    const row = rows.get(w.window_start) ?? { t: w.window_start }
-    row[w.service] = value(w)
-    rows.set(w.window_start, row)
-  }
-  return [...rows.values()].sort((a, b) => String(a.t).localeCompare(String(b.t)))
-}
-
-function Charts({ windows }: { windows: MetricWindow[] }) {
-  const services = [...new Set(windows.map((w) => w.service))].sort()
-  const charts = [
-    { title: 'p95 latency (ms)', data: pivot(windows, (w) => w.p95_ms), fmt: (v: number) => `${Math.round(v)}` },
-    { title: 'Error rate (%)', data: pivot(windows, (w) => w.error_rate * 100), fmt: (v: number) => `${v.toFixed(0)}` },
-    { title: 'Requests per second', data: pivot(windows, (w) => w.rps), fmt: (v: number) => v.toFixed(1) },
-  ]
+function Active({ incidents }: { incidents: Incident[] }) {
   return (
-    <section className="charts">
-      {charts.map((c) => (
-        <div className="panel" key={c.title}>
-          <h2>{c.title}</h2>
-          <ResponsiveContainer width="100%" height={200}>
-            <LineChart data={c.data} margin={{ top: 5, right: 10, bottom: 0, left: -10 }}>
-              <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-              <XAxis dataKey="t" tickFormatter={time} minTickGap={40} {...axisProps} />
-              <YAxis tickFormatter={c.fmt} {...axisProps} />
-              <Tooltip {...tooltipProps} labelFormatter={(l) => windowLabel(String(l))} formatter={(v) => (typeof v === 'number' ? c.fmt(v) : v)} />
-              <Legend {...legendProps} />
-              {services.map((s, i) => (
-                <Line key={s} dataKey={s} stroke={COLORS[i % COLORS.length]} dot={false} isAnimationActive={false} connectNulls={false} />
-              ))}
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
+    <section className="panel active-incidents" aria-label="Active incidents">
+      {incidents.slice(0, 5).map((i, n) => (
+        <ActiveIncident key={i.incident_id} i={i} explain={n < 3} />
       ))}
-      <p className="note">
-        Each point is one <strong>30-second window</strong> of inbound requests, so a short outage shows here at full
-        height. A gap means no telemetry arrived in that window.
-      </p>
+      {incidents.length > 5 && <a href={href('incidents', { status: 'active' })}>All {incidents.length} active incidents</a>}
     </section>
   )
 }
 
-function IngestionPanel({ s }: { s: IngestionStats }) {
+// ActiveIncident adds the report's own first line, so the likely cause is on
+// the first page and not two clicks away.
+function ActiveIncident({ i, explain }: { i: Incident; explain: boolean }) {
+  const rep = usePoll(
+    (signal) => (explain ? apiGet<ReportResponse>(`/v1/incidents/${i.incident_id}/report`, undefined, signal) : Promise.resolve(undefined)),
+    [i.incident_id, explain],
+    30000,
+  )
+  return (
+    <article>
+      <h2>
+        <a href={href(`incidents/${i.incident_id}`)}>{i.title}</a> <StatusPill status={i.status} />
+        <span className="muted">for {duration(i)}</span>
+      </h2>
+      {rep.data && <p>{rep.data.report.summary}</p>}
+    </article>
+  )
+}
+
+function ServiceTable({ services, windows, rules, from, to, minutes }: {
+  services: ServiceSummary[]
+  windows: MetricWindow[]
+  rules: Rules
+  from: number
+  to: number
+  minutes: number
+}) {
+  return (
+    <table className="services stack">
+      <thead>
+        <tr>
+          <th>Service</th>
+          <th>Now</th>
+          <th className="strip-col">{rangeWords(minutes).replace('last', 'Last')}</th>
+          <th className="num">Requests/s</th>
+          <th className="num">Failed</th>
+          <th className="num" title="95 of 100 requests were faster than this">p95</th>
+        </tr>
+      </thead>
+      <tbody>
+        {services.map((s) => (
+          <tr key={s.name}>
+            <td className="name"><a href={href(`services/${encodeURIComponent(s.name)}`)}>{s.name}</a></td>
+            <td className="now">
+              <HealthBadge health={s.health} incidentId={s.active_incident_id} />
+              {s.health !== 'healthy' && <span className="reason">{healthReason(s.health, s.health_reason)}</span>}
+            </td>
+            <td className="strip-col">{to > 0 && <Strip name={s.name} cells={strip(windows.filter((w) => w.service === s.name), from, to)} />}</td>
+            <td className="num" data-label="Requests/s">{num(s.rps)}</td>
+            <td className={`num ${(s.error_rate ?? 0) > rules.max_error_rate ? 'bad' : ''}`} data-label="Failed">{pct(s.error_rate)}</td>
+            <td className={`num ${(s.p95_ms ?? 0) > s.max_p95_ms ? 'bad' : ''}`} data-label="p95">{ms(s.p95_ms)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+const HUES = 8
+
+// A service keeps its colour: they are given out in the order services were
+// first seen, so a new service or a filter never repaints the others. Past
+// eight, hues stop being tellable apart and the rest are grey.
+function Charts({ services, windows, rules, from, to }: {
+  services: ServiceSummary[]
+  windows: MetricWindow[]
+  rules: Rules
+  from: number
+  to: number
+}) {
+  const shown = new Set(windows.map((w) => w.service))
+  const series = [...services]
+    .sort((a, b) => a.first_seen_at.localeCompare(b.first_seen_at) || a.name.localeCompare(b.name))
+    .map((s, i) => ({ key: s.name, color: i < HUES ? `var(--s${i + 1})` : 'var(--axis)' }))
+    .filter((s) => shown.has(s.key))
+  const limits = new Set(services.map((s) => s.max_p95_ms))
+  const common = { series, from, to, sync: 'overview' }
   return (
     <section className="panel">
-      <h2>Ingestion pipeline</h2>
-      <div className="stats">
-        <Stat label="Pending jobs" value={s.pending} />
-        <Stat label="Oldest pending" value={s.oldest_pending_age_seconds === null ? '—' : `${s.oldest_pending_age_seconds.toFixed(1)} s`} />
-        <Stat label="Failed jobs" value={s.failed} bad={s.failed > 0} />
-        <Stat label="Items processed (5 min)" value={s.items_last_5m} />
-      </div>
+      <h2>Traffic</h2>
+      <ul className="legend">
+        {series.map((s) => (
+          <li key={s.key}><i className="line-key" style={{ background: s.color }} /> {s.key}</li>
+        ))}
+      </ul>
+      <Suspense fallback={<div className="charts-loading" />}>
+        <div className="charts">
+          <TimeChart {...common} title="Failed requests" data={rows(windows, from, to, (w) => w.error_rate)} format={pct} limit={rules.max_error_rate} />
+          <TimeChart {...common} title="Response time, 95th percentile" data={rows(windows, from, to, (w) => w.p95_ms)} format={ms}
+            limit={limits.size === 1 ? [...limits][0] : undefined} />
+          <TimeChart {...common} title="Requests per second" data={rows(windows, from, to, (w) => w.rps)} format={num} />
+        </div>
+      </Suspense>
+      <p className="note">One point per 30 seconds. A line breaks where no requests were recorded.</p>
     </section>
   )
 }
 
-function Stat({ label, value, bad }: { label: string; value: number | string; bad?: boolean }) {
+function Past({ incidents }: { incidents: Incident[] }) {
   return (
-    <div className="stat">
-      <div className={`stat-value ${bad ? 'bad' : ''}`}>{value}</div>
-      <div className="stat-label">{label}</div>
-    </div>
+    <section className="panel">
+      <h2>Recent incidents</h2>
+      <ul className="rows">
+        {incidents.map((i) => (
+          <li key={i.incident_id}>
+            <a href={href(`incidents/${i.incident_id}`)}>{i.title}</a>
+            <span className="muted">{when(i.opened_at)}, lasted {duration(i)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function Ingestion({ s }: { s: IngestionStats }) {
+  const age = s.oldest_pending_age_seconds ?? 0
+  if (s.failed > 0 || age > 30) {
+    return (
+      <div className="panel warn" role="status">
+        {age > 30 && <p>Telemetry is arriving faster than it is processed: the oldest batch has waited {Math.round(age)} seconds, so this page is behind.</p>}
+        {s.failed > 0 && <p>{count(s.failed, 'batch', 'batches')} of telemetry could not be processed. The runbook explains how to see why.</p>}
+      </div>
+    )
+  }
+  return (
+    <p className="footnote">
+      {s.items_last_5m > 0
+        ? `Received ${count(s.items_last_5m, 'record')} in the last 5 minutes. ${s.pending === 0 ? 'None are waiting.' : `${count(s.pending, 'batch', 'batches')} waiting.`}`
+        : 'No telemetry has arrived in the last 5 minutes.'}{' '}
+      <a href={href('connect')}>Connect an app</a>
+    </p>
+  )
+}
+
+function Welcome() {
+  return (
+    <section className="panel empty welcome">
+      <h1>Nothing has reported yet</h1>
+      <p>IncidentLens watches any app that sends OpenTelemetry traces. Point one at it and its services appear here within seconds.</p>
+      <a className="button primary" href={href('connect')}>Connect an app</a>
+    </section>
   )
 }

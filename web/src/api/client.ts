@@ -30,18 +30,28 @@ function query(params?: Params): string {
 // All API calls go through /api, which Vite (dev) or the reverse proxy
 // (deployment) forwards to the Go API.
 export async function apiGet<T>(path: string, params?: Params, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(`/api${path}${query(params)}`, { signal })
-  return parse<T>(res)
+  return parse<T>(await send(`/api${path}${query(params)}`, { signal }))
 }
 
 // Credentials travel in an HttpOnly session cookie, never in page code.
 export async function apiSend<T>(method: 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  return parse<T>(res)
+  return parse<T>(
+    await send(`/api${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  )
+}
+
+// Browsers say "Failed to fetch" or "Load failed" when no server answers.
+async function send(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init)
+  } catch (e) {
+    if (e instanceof TypeError) throw new ApiError(0, 'unreachable', 'the server cannot be reached')
+    throw e
+  }
 }
 
 async function parse<T>(res: Response): Promise<T> {
@@ -63,5 +73,5 @@ async function parse<T>(res: Response): Promise<T> {
 // A gateway error with no API error body means the proxy could not reach the
 // API at all, which is worth saying in plain words.
 function unreachable(status: number): string | undefined {
-  return status === 502 || status === 504 ? `The API is not reachable (HTTP ${status})` : undefined
+  return status === 502 || status === 504 ? `the API behind this page is not running (HTTP ${status})` : undefined
 }

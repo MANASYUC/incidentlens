@@ -3,6 +3,8 @@ package investigate
 import (
 	"fmt"
 	"strings"
+
+	"github.com/MANASYUC/incidentlens/internal/incidents"
 )
 
 // Confidence labels a report may use.
@@ -60,7 +62,7 @@ func Deterministic(e *Evidence) Report {
 			continue
 		}
 		h := Hypothesis{Confidence: confidence(e, cs), EvidenceIDs: causeIDs(cs)}
-		pct := percent(cs.Share)
+		pct := incidents.Percent(cs.Share)
 		what := map[string]string{"errors": "failed", "latency": "were slow"}[cs.Kind]
 		total := countKind(e, cs.Kind)
 		switch cs.Where {
@@ -110,9 +112,9 @@ func impact(e *Evidence) Statement {
 	var parts []string
 	ids := []string{} // never null in JSON, even with no telemetry left
 	if peak := peakWindow(e, func(w MetricWindow) float64 { return w.ErrorRate }); peak != nil && hasProblem(e, "errors") {
-		s := fmt.Sprintf("error rate peaked at %s", percent(peak.ErrorRate))
+		s := fmt.Sprintf("error rate peaked at %s", incidents.Percent(peak.ErrorRate))
 		if e.Baseline.ErrorRate != nil {
-			s += fmt.Sprintf(" against a baseline of %s", percent(*e.Baseline.ErrorRate))
+			s += fmt.Sprintf(" against a baseline of %s", incidents.Percent(*e.Baseline.ErrorRate))
 		}
 		parts = append(parts, s)
 		ids = append(ids, peak.ID)
@@ -131,7 +133,7 @@ func impact(e *Evidence) Statement {
 			unhealthy++
 		}
 	}
-	text := fmt.Sprintf("%s was unhealthy in %d of %d 30-second windows", svc, unhealthy, len(e.Windows))
+	text := fmt.Sprintf("%s was unhealthy in %d of %d windows of 30 seconds", svc, unhealthy, len(e.Windows))
 	if len(parts) > 0 {
 		text += ": " + strings.Join(parts, ", and ")
 	}
@@ -160,10 +162,10 @@ func summary(e *Evidence, r Report) string {
 	switch {
 	case cs != nil && cs.Where == "dependency":
 		return fmt.Sprintf("%s's %s most likely %s from %s (%s confidence): %s of its %s requests %s in calls to it.",
-			svc, kindNoun(cs.Kind), comes(cs.Kind), cs.Dependency, h.Confidence, percent(cs.Share), adjective(cs.Kind), failVerb(cs.Kind))
+			svc, kindNoun(cs.Kind), comes(cs.Kind), cs.Dependency, h.Confidence, incidents.Percent(cs.Share), adjective(cs.Kind), failVerb(cs.Kind))
 	case cs != nil:
 		return fmt.Sprintf("%s's %s most likely %s inside %s itself (%s confidence): %s of its %s requests had no failing or slow downstream call.",
-			svc, kindNoun(cs.Kind), starts(cs.Kind), svc, h.Confidence, percent(cs.Share), adjective(cs.Kind))
+			svc, kindNoun(cs.Kind), starts(cs.Kind), svc, h.Confidence, incidents.Percent(cs.Share), adjective(cs.Kind))
 	}
 	return h.Description
 }
@@ -194,7 +196,7 @@ func confidence(e *Evidence, cs Cause) string {
 
 func reasoning(e *Evidence, cs Cause, c string) string {
 	n := countKind(e, cs.Kind)
-	s := fmt.Sprintf("It accounts for %s of %d %s requests.", percent(cs.Share), n, adjective(cs.Kind))
+	s := fmt.Sprintf("It accounts for %s of %d %s requests.", incidents.Percent(cs.Share), n, adjective(cs.Kind))
 	switch {
 	case c == High:
 		s += " Nearly all the evidence points one way."
@@ -330,8 +332,6 @@ func failVerb(kind string) string {
 	}
 	return "failed"
 }
-
-func percent(f float64) string { return fmt.Sprintf("%.1f%%", f*100) }
 
 func ms(v float64) string {
 	if v >= 1000 {

@@ -105,7 +105,7 @@ func TestDeterministicSelfCause(t *testing.T) {
 	if h.Confidence != High {
 		t.Errorf("95%% of 100 failures inside payment should be high confidence, got %s (%s)", h.Confidence, h.Reasoning)
 	}
-	for _, want := range []string{"payment", "95.0%", "payment provider unavailable"} {
+	for _, want := range []string{"payment", "95%", "payment provider unavailable"} {
 		if !strings.Contains(h.Description, want) {
 			t.Errorf("hypothesis %q should mention %q", h.Description, want)
 		}

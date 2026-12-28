@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ApiError, apiGet, apiSend } from '../api/client'
 import type { Evidence, Investigation as Inv, InvestigationsResponse, Problem, Report, ReportResponse } from '../api/types'
 import { usePoll } from '../api/usePoll'
-import { ms } from '../format'
+import { count, ms, time, when } from '../format'
 import { cite } from '../lib/report'
 import { AdminPrompt } from './SignIn'
 
@@ -38,9 +38,8 @@ function RulesReport({ id, active }: { id: number; active: boolean }) {
   const { report, evidence: ev, problems } = rep.data
   return (
     <>
-      <p className="muted small">Computed from telemetry by fixed rules. No AI; the same evidence always gives the same report.</p>
       <ReportView r={report} ev={ev} problems={problems} />
-      <Basis ev={ev} />
+      <Basis ev={ev} savedAt={rep.data.saved_at} />
     </>
   )
 }
@@ -94,13 +93,13 @@ function AIReport({ id }: { id: number }) {
   const inv = detail.data && latest && detail.data.investigation_id === latest.investigation_id ? detail.data : undefined
   return (
     <>
-      <p className="muted small">
-        Sends the same evidence bundle the evidence-only report uses to <code>{model}</code>, and checks every citation in the
-        answer against it. Takes about a minute and uses API credit.
+      <p className="muted">
+        Sends the evidence behind the other report to <code>{model}</code> and checks every citation in the answer against it. Takes about a
+        minute and uses API credit.
       </p>
       <div className="ai-actions">
         {button}
-        {startError && <span className="pill bad">{startError}</span>}
+        {startError && <span className="bad" role="alert">{startError}</span>}
         {busy && latest && (
           <span className="muted small" role="status">
             {latest.state === 'pending' ? (latest.attempts > 0 ? `Retrying (attempt ${latest.attempts} failed: ${latest.error})` : 'Queued…') : `Running, attempt ${latest.attempts}…`}
@@ -109,17 +108,14 @@ function AIReport({ id }: { id: number }) {
       </div>
       {needAdmin && <AdminPrompt action="run an AI investigation" onDone={() => setNeedAdmin(false)} />}
       {latest?.state === 'failed' && (
-        <p className="pill bad" role="alert">
-          The investigation failed: {latest.error}
-        </p>
+        <p className="bad" role="alert">The investigation failed: {latest.error}</p>
       )}
       {inv?.report && (
         <>
           <ReportView r={inv.report} ev={inv.evidence} problems={inv.problems} warnings={inv.warnings} />
           <p className="note">
-            {inv.model} · {ms(inv.duration_ms)}
-            {inv.input_tokens != null && ` · ${inv.input_tokens} tokens in, ${inv.output_tokens ?? 0} out`} ·{' '}
-            {new Date(inv.created_at).toLocaleTimeString()}.{' '}
+            Written by {inv.model} at {when(inv.created_at)} in {ms(inv.duration_ms)}
+            {inv.input_tokens != null && ` (${inv.input_tokens.toLocaleString()} tokens in, ${(inv.output_tokens ?? 0).toLocaleString()} out)`}.{' '}
             {inv.model === 'stub'
               ? 'This is the test stub: the evidence-only report passed through the AI pipeline, not AI output.'
               : 'An AI report can be wrong even when every citation is valid; compare it with the evidence-only report.'}
@@ -135,7 +131,7 @@ function ReportView({ r, ev, problems, warnings = [] }: { r: Report; ev?: Eviden
     <>
       <p className="report-summary">{r.summary}</p>
 
-      <h3>Observed impact</h3>
+      <h3>What was affected</h3>
       <p>
         {r.observed_impact.text} <Cites ids={r.observed_impact.evidence_ids} ev={ev} />
       </p>
@@ -147,9 +143,9 @@ function ReportView({ r, ev, problems, warnings = [] }: { r: Report; ev?: Eviden
             {r.hypotheses.map((h, i) => (
               <li key={i}>
                 <p>
-                  <span className={`pill conf-${h.confidence}`}>{h.confidence} confidence</span> {h.description}
+                  {h.description} <span className="pill">{h.confidence} confidence</span>
                 </p>
-                <p className="muted small">{h.reasoning}</p>
+                <p className="muted">{h.reasoning}</p>
                 <Cites ids={h.evidence_ids} ev={ev} />
               </li>
             ))}
@@ -171,7 +167,7 @@ function ReportView({ r, ev, problems, warnings = [] }: { r: Report; ev?: Eviden
       {r.limitations.length > 0 && (
         <>
           <h3>What this report cannot see</h3>
-          <ul className="limitations muted">
+          <ul className="muted">
             {r.limitations.map((l, i) => (
               <li key={i}>{l}</li>
             ))}
@@ -208,12 +204,14 @@ function ReportView({ r, ev, problems, warnings = [] }: { r: Report; ev?: Eviden
   )
 }
 
-function Basis({ ev }: { ev: Evidence }) {
+function Basis({ ev, savedAt }: { ev: Evidence; savedAt: string | null }) {
   return (
     <p className="note">
-      Built from {ev.bad_spans} failing or slow requests and {ev.logs.length} distinct warning or error messages between{' '}
-      {new Date(ev.from).toLocaleTimeString()} and {new Date(ev.to).toLocaleTimeString()}. A cited record shows where a claim comes from;
-      it does not prove the explanation.
+      Computed by fixed rules, without AI, from what was recorded between {time(ev.from)} and {time(ev.to)}
+      {ev.bad_spans > 0 && `: ${count(ev.bad_spans, 'failing or slow request')}`}
+      {ev.logs.length > 0 && ` and ${count(ev.logs.length, 'kind')} of warning or error log`}.
+      {savedAt && ` Saved at ${when(savedAt)}, when the incident had ended.`} A link shows where a claim comes from; it does not prove the
+      explanation.
     </p>
   )
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { Span } from '../api/types'
+import type { IncidentEvent, Span } from '../api/types'
 import { layers } from './graph'
 import { isoMs, order, timeline } from './trace'
-import { duration, metricRange } from './incidents'
+import { brief, duration, metricRange } from './incidents'
 import { cite } from './report'
 
 describe('layers', () => {
@@ -53,9 +53,17 @@ describe('incident helpers', () => {
     expect(duration({ opened_at: '2026-12-22T12:00:00Z', resolved_at: '2026-12-22T12:02:05Z' }, now)).toBe('2m 5s')
     expect(duration({ opened_at: '2026-12-22T12:00:00Z', resolved_at: null }, now)).toBe('10m 0s')
   })
-  it('pads the metric range and stops at now', () => {
+  it('shortens a long run of the same event and hides nothing else', () => {
+    const e = (kind: string, n: number) => ({ kind, message: `${kind} ${n}` }) as IncidentEvent
+    const events = [e('opened', 0), ...[1, 2, 3, 4, 5, 6].map((n) => e('unhealthy', n)), e('recovering', 7), e('resolved', 8)]
+    const rows = brief(events)
+    expect(rows.map((r) => ('hidden' in r ? `(${r.hidden.length})` : r.event.message)))
+      .toEqual(['opened 0', 'unhealthy 1', '(4)', 'unhealthy 6', 'recovering 7', 'resolved 8'])
+    expect(rows.flatMap((r) => ('hidden' in r ? r.hidden : [r.event]))).toEqual(events)
+  })
+  it('pads the metric range and stops at the newest complete window', () => {
     const r = metricRange({ first_window: '2026-12-22T12:00:00Z', last_window: '2026-12-22T12:03:00Z', resolved_at: null }, now)
-    expect(r).toEqual({ from: '2026-12-22T11:55:00Z', to: '2026-12-22T12:10:00Z' })
+    expect(r).toEqual({ from: '2026-12-22T11:55:00Z', to: '2026-12-22T12:09:30Z' })
   })
 })
 
