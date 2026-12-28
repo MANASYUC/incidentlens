@@ -47,6 +47,13 @@ type Scenario struct {
 }
 
 var catalog = map[string]Scenario{
+	"bad_release": {
+		Name: "bad_release", Title: "Bad release",
+		Description: "Payment starts reporting version 1.1.0, which fails 40% of requests.",
+		Expected:    "Payment and checkout error rates rise. The reports name the new version and the error behind it.",
+		steps: []step{{func(t Targets) string { return t.Payment }, "/admin/fault",
+			func(ttl int) any { return map[string]any{"version": "1.1.0", "error_rate": 0.4, "ttl_seconds": ttl} }}},
+	},
 	"payment_db_slowdown": {
 		Name: "payment_db_slowdown", Title: "Payment database slowdown",
 		Description: "Adds 1.1 s inside the payment service's database insert.",

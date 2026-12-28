@@ -2,13 +2,18 @@ package demo
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
@@ -91,5 +96,53 @@ func TestCallPropagatesTrace(t *testing.T) {
 	want := "00-" + root.SpanContext().TraceID().String() + "-" + client.SpanContext.SpanID().String() + "-01"
 	if gotTraceParent != want {
 		t.Errorf("traceparent = %q, want %q", gotTraceParent, want)
+	}
+}
+
+// A bad release has to look like one: the same service, reporting a new
+// version for as long as the fault lasts.
+func TestReleaseFaultChangesTheReportedVersion(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	rt := &Runtime{Service: "payment", Fault: NewFault()}
+	rt.setTracing(resource.NewSchemaless(attribute.String("service.name", "payment"), attribute.String("service.version", "1.0.0")), sdktrace.WithSyncer(exp))
+	version := func() string {
+		exp.Reset()
+		_, sp := rt.Tracer.Start(context.Background(), "work")
+		sp.End()
+		v, _ := exp.GetSpans()[0].Resource.Set().Value("service.version")
+		return v.AsString()
+	}
+	if got := version(); got != "1.0.0" {
+		t.Errorf("before: %q", got)
+	}
+	if err := rt.Fault.Set(FaultSpec{Version: "1.1.0", ErrorRate: 0.3}); err != nil {
+		t.Fatal(err)
+	}
+	if got := version(); got != "1.1.0" {
+		t.Errorf("during: %q", got)
+	}
+	rt.Fault.Clear()
+	if got := version(); got != "1.0.0" {
+		t.Errorf("after: %q", got)
+	}
+	if err := rt.Fault.Set(FaultSpec{Version: "1.1.0\nx"}); err == nil {
+		t.Error("a version with a line break was accepted")
+	}
+}
+
+func TestFailRecordsTheErrorWithItsStack(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	rt := &Runtime{Service: "payment", Fault: NewFault(), Logger: slog.New(slog.DiscardHandler)}
+	rt.setTracing(resource.Empty(), sdktrace.WithSyncer(exp))
+	ctx, sp := rt.Tracer.Start(context.Background(), "POST /authorize")
+	rt.Fail(ctx, "payment failed", errors.New("provider is down"))
+	sp.End()
+	got := exp.GetSpans()[0]
+	if got.Status.Description != "provider is down" || len(got.Events) != 1 || got.Events[0].Name != "exception" {
+		t.Fatalf("span = %+v", got)
+	}
+	attrs := attribute.NewSet(got.Events[0].Attributes...)
+	if stack, _ := attrs.Value("exception.stacktrace"); !strings.Contains(stack.AsString(), "TestFailRecordsTheErrorWithItsStack") {
+		t.Errorf("stack trace = %q", stack.AsString())
 	}
 }

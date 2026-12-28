@@ -1,4 +1,4 @@
-import type { Span } from '../api/types'
+import type { ExceptionRow, Span } from '../api/types'
 
 type Row = { span: Span; depth: number }
 
@@ -24,7 +24,6 @@ export function order(spans: Span[]): Row[] {
   for (const r of roots.sort(byStart)) walk(r, 0)
   return out
 }
-
 
 // isoParts splits an RFC 3339 time into whole epoch milliseconds and the
 // sub-millisecond rest. Date.parse drops the rest, which made a 1.3 ms root
@@ -62,3 +61,19 @@ export function timeline(spans: Span[]) {
   }
   return { total, place }
 }
+
+// errorsIn lists the distinct errors of a trace, or of one of its spans. The
+// same error often arrives several times: on the span, in its log, and on
+// each outer span it passed through. The one with the stack trace is kept.
+export function errorsIn(rows: ExceptionRow[], spanId?: string): ExceptionRow[] {
+  const out = new Map<string, ExceptionRow>()
+  for (const e of rows) {
+    if (spanId && e.span_id !== spanId) continue
+    const key = JSON.stringify([e.service, e.type, e.message])
+    const kept = out.get(key)
+    if (!kept || (!kept.stacktrace && e.stacktrace)) out.set(key, e)
+  }
+  return [...out.values()]
+}
+
+export const errorName = (e: { type: string; message: string }) => [e.type, e.message].filter(Boolean).join(': ')

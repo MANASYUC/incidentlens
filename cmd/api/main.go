@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/MANASYUC/incidentlens/internal/alerts"
 	"github.com/MANASYUC/incidentlens/internal/config"
 	"github.com/MANASYUC/incidentlens/internal/httpapi"
 	"github.com/MANASYUC/incidentlens/internal/incidents"
@@ -77,6 +78,7 @@ func run(logger *slog.Logger) error {
 			AIModel:        aiModel(cfg),
 			AIDailyLimit:   cfg.AIDailyLimit,
 			Scenarios:      demoController(cfg, pool),
+			Alerts:         alerts.NewStore(pool),
 			Auth:           httpapi.NewAuth(cfg.DashboardToken, cfg.AdminToken, cfg.SessionSecret, cfg.TrustProxy),
 		})
 		if cfg.DashboardToken == "" {
@@ -88,7 +90,7 @@ func run(logger *slog.Logger) error {
 		(&otlp.Receiver{Queue: q, Logger: logger}).Routes(otlpMux)
 		otlpSrv = &http.Server{
 			Addr:              cfg.OTLPAddr,
-			Handler:           httpapi.RequireBearer(cfg.IngestToken, otlpMux),
+			Handler:           api.Observe("/otlp", httpapi.RequireBearer(cfg.IngestToken, otlpMux)),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       30 * time.Second,
 			WriteTimeout:      30 * time.Second,

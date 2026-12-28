@@ -1,25 +1,39 @@
 import { apiGet } from '../api/client'
 import type { Edge, ServicesResponse, ServiceSummary } from '../api/types'
 import { usePoll } from '../api/usePoll'
+import { EnvironmentSelect } from '../components/ServiceName'
 import { Loadable, PageHeader, RangeSelect } from '../components/Status'
 import { count, ms, num, pct } from '../format'
 import { NODE, place } from '../lib/graph'
+import { environments, inEnvironment } from '../lib/service'
 import { healthReason } from '../lib/status'
 import { href } from '../router'
 
 type Graph = { nodes: string[]; edges: Edge[] }
 
-export function ServiceMap({ minutes, setMinutes }: { minutes: number; setMinutes: (m: number) => void }) {
+export function ServiceMap({ minutes, setMinutes, env, setEnv }: {
+  minutes: number
+  setMinutes: (m: number) => void
+  env: string
+  setEnv: (e: string) => void
+}) {
   const graph = usePoll((signal) => apiGet<Graph>('/v1/services/graph', { minutes }, signal), [minutes], 15000)
   const services = usePoll((signal) => apiGet<ServicesResponse>('/v1/services', { minutes }, signal), [minutes])
   const health = new Map(services.data?.services.map((s) => [s.name, s]) ?? [])
 
+  const within = (n: string) => inEnvironment(n, env)
+  const shown = {
+    ...graph,
+    data: graph.data && { nodes: graph.data.nodes.filter(within), edges: graph.data.edges.filter((e) => within(e.from) && within(e.to)) },
+  }
+
   return (
     <>
       <PageHeader title="Service map" state={graph} sub="Who calls whom, from the requests in this time range.">
+        <EnvironmentSelect value={env} onChange={setEnv} options={environments(graph.data?.nodes ?? [])} />
         <RangeSelect value={minutes} onChange={setMinutes} />
       </PageHeader>
-      <Loadable state={graph} empty={(g) => g.nodes.length === 0}>
+      <Loadable state={shown} empty={(g) => g.nodes.length === 0}>
         {(g) => (
           <>
             <section className="panel">

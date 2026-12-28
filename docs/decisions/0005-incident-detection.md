@@ -39,7 +39,7 @@ does not. The UI says this shows connection, not cause.
 
 ## Demo scenarios
 
-The scenario controller can run only four allowlisted scenarios with bounded
+The scenario controller can run only allowlisted scenarios (four at first) with bounded
 parameters and an automatic end; each run is stored in `scenario_runs` as
 ground truth for evaluating detection (and, later, AI reports). The demo
 endpoints require `DEMO_ADMIN_TOKEN` and do not exist when it is unset.

@@ -2,7 +2,8 @@
 // Keep these in sync when the API changes.
 
 export type ServiceSummary = {
-  name: string
+  name: string // "checkout", or "checkout@staging" outside production
+  environment: string // "" for production
   first_seen_at: string
   last_span_at: string | null
   requests: number
@@ -15,7 +16,12 @@ export type ServiceSummary = {
   health_reason: string | null
   active_incident_id: number | null
   max_p95_ms: number
+  version: string | null
+  version_since: string | null
 }
+
+// One stretch of time in which a version of a service was running.
+export type Version = { version: string; since: string; last_seen: string }
 
 // The detector's limits. Lists return the general ones, an incident those of
 // its own service.
@@ -81,8 +87,10 @@ export type Span = {
   end_time: string
   duration_ms: number
   status: 'ok' | 'error'
+  status_message: string | null
   http_status: number | null
   peer_service: string | null
+  version: string | null
   attributes?: Record<string, string>
 }
 
@@ -96,12 +104,19 @@ export type LogRow = {
   trace_id: string | null
   span_id: string | null
   attributes?: Record<string, string>
+  exception: ExceptionInfo | null
 }
+
+// What the code said about an error.
+export type ExceptionInfo = { type: string; message: string; stacktrace: string }
+
+export type ExceptionRow = ExceptionInfo & { id: string; recorded_at: string; service: string; span_id: string | null }
 
 export type Trace = {
   trace_id: string
   spans: Span[]
   logs: LogRow[]
+  exceptions: ExceptionRow[]
   missing_parents: string[]
 }
 
@@ -212,12 +227,42 @@ export type EvidenceLog = {
   trace_id: string | null
 }
 
+// One distinct error, as recorded in the requests that went wrong.
+export type EvidenceError = {
+  service: string
+  type: string
+  message: string
+  requests: number
+  first: string
+  last: string
+  example_id: string
+  trace_id: string | null
+  stacktrace?: string
+}
+
+// A version that began to run shortly before the trouble.
+export type EvidenceRelease = {
+  id: string
+  service: string
+  version: string
+  previous: string
+  since: string
+  seconds_before: number
+  requests: number
+  bad: number
+  previous_requests: number
+  previous_bad: number
+}
+
 export type Evidence = {
   from: string
   to: string
   problem: string[]
   bad_spans: number
   logs: EvidenceLog[]
+  // Missing from reports saved by older versions.
+  exceptions?: EvidenceError[] | null
+  releases?: EvidenceRelease[] | null
 }
 
 export type ReportResponse = {
@@ -250,3 +295,19 @@ export type Investigation = {
 }
 
 export type InvestigationsResponse = { enabled: boolean; model?: string; investigations: Investigation[] }
+
+export type AlertPlace = { kind: 'slack' | 'discord' | 'webhook'; host: string }
+
+export type Alert = {
+  alert_id: number
+  kind: 'opened' | 'resolved' | 'closed' | 'test'
+  incident_id: number | null
+  state: 'pending' | 'sent' | 'failed'
+  attempts: number
+  error: string | null
+  created_at: string
+  sent_at: string | null
+  target: AlertPlace
+}
+
+export type AlertsResponse = { targets: AlertPlace[]; alerts: Alert[] }

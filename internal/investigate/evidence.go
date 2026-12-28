@@ -3,7 +3,7 @@
 //
 // Every report, deterministic or AI-written, is built from one Evidence
 // bundle. Each item in the bundle has a stable ID (metric:…, span:…, log:…,
-// incident:…), and a report may only cite IDs that are in its bundle.
+// release:…, incident:…), and a report may only cite IDs that are in its bundle.
 // Validate enforces that, so a reader can open the exact record behind every
 // claim.
 package investigate
@@ -38,8 +38,8 @@ type Evidence struct {
 	// as unhealthy.
 	Rules RuleSummary `json:"rules"`
 
-	Baseline Baseline       `json:"baseline"`
-	Windows  []MetricWindow `json:"windows"`
+	Baseline Baseline         `json:"baseline"`
+	Windows  []EvidenceWindow `json:"windows"`
 	// Problem is what made the windows unhealthy: "errors", "latency" or both.
 	// It is "silence" for a service that stopped reporting.
 	Problem []string `json:"problem"`
@@ -54,6 +54,13 @@ type Evidence struct {
 	// Silence is set for an incident about a service that stopped reporting.
 	Silence *Silence `json:"silence,omitempty"`
 
+	// Exceptions are the errors recorded in the requests that went wrong.
+	Exceptions []ErrorGroup `json:"exceptions"`
+	// Version is what the service ran when the trouble began, or "" if it does
+	// not say. Releases are new versions that started shortly before.
+	Version  string    `json:"version,omitempty"`
+	Releases []Release `json:"releases"`
+
 	Logs         []LogGroup        `json:"logs"`
 	Dependencies []Dependency      `json:"dependencies"`
 	Callers      []Dependency      `json:"callers"`
@@ -61,6 +68,17 @@ type Evidence struct {
 
 	// Gaps lists what the bundle cannot show.
 	Gaps []string `json:"gaps"`
+}
+
+// newEvidence has empty lists, so that none of them is null in JSON, also
+// when stored evidence is read that is older than one of the lists.
+func newEvidence() *Evidence {
+	return &Evidence{
+		Baseline: Baseline{IDs: []string{}},
+		Problem:  []string{}, Causes: []Cause{}, Logs: []LogGroup{}, Windows: []EvidenceWindow{},
+		Dependencies: []Dependency{}, Callers: []Dependency{}, Related: []RelatedIncident{}, Gaps: []string{},
+		Exceptions: []ErrorGroup{}, Releases: []Release{},
+	}
 }
 
 // RuleSummary is the subset of detector rules a reader needs.
@@ -79,8 +97,8 @@ type Baseline struct {
 	IDs   []string `json:"ids"`
 }
 
-// MetricWindow is one 30-second window of the incident's service.
-type MetricWindow struct {
+// EvidenceWindow is one 30-second window of the incident's service.
+type EvidenceWindow struct {
 	ID           string    `json:"id"`
 	WindowStart  time.Time `json:"window_start"`
 	RequestCount int       `json:"request_count"`
@@ -207,6 +225,12 @@ func (e *Evidence) IDs() map[string]bool {
 	}
 	for _, l := range e.Logs {
 		ids[l.ExampleID] = true
+	}
+	for _, x := range e.Exceptions {
+		ids[x.ExampleID] = true
+	}
+	for _, r := range e.Releases {
+		ids[r.ID] = true
 	}
 	for _, r := range e.Related {
 		ids[r.ID] = true

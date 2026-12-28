@@ -78,7 +78,7 @@ func evidence() *Evidence {
 		Incident: incidents.Incident{IncidentID: 1, Service: "payment", Status: "resolved", FirstWindow: t0, LastWindow: t0.Add(time.Minute)},
 		Rules:    RuleSummary{MaxErrorRate: 0.05, MaxP95Ms: 500},
 		Baseline: Baseline{Windows: 5, Requests: 600, ErrorRate: &base, P95Ms: fp(1.5), IDs: []string{"metric:payment@2026-12-22T17:44:30Z"}},
-		Windows: []MetricWindow{
+		Windows: []EvidenceWindow{
 			{ID: "metric:payment@2026-12-22T17:45:00Z", ErrorRate: 0.4, Unhealthy: true, P95Ms: fp(1.4)},
 			{ID: "metric:payment@2026-12-22T17:45:30Z", ErrorRate: 0.827, Unhealthy: true, P95Ms: fp(1.5)},
 			{ID: "metric:payment@2026-12-22T17:46:00Z", ErrorRate: 0, P95Ms: fp(1.6)},

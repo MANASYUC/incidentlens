@@ -7,12 +7,15 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -21,6 +24,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 	collogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 
 	"github.com/MANASYUC/incidentlens/internal/telemetry"
 )
@@ -234,5 +238,117 @@ func TestLogEventIDIsStableWithManyAttributes(t *testing.T) {
 	}
 	if len(ids) != 1 {
 		t.Fatalf("one record produced %d different event IDs", len(ids))
+	}
+}
+
+// TestExceptionsAreKept uses the official SDK's RecordError, the call that
+// most instrumentation libraries make when a request throws.
+func TestExceptionsAreKept(t *testing.T) {
+	q, srv := newServer(t)
+	exp, err := otlptracehttp.New(context.Background(), otlptracehttp.WithEndpointURL(srv.URL+"/v1/traces"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := sdkresource.NewSchemaless(attribute.String("service.name", "orders"))
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp), sdktrace.WithResource(res))
+	_, sp := tp.Tracer("test").Start(context.Background(), "GET /orders", trace.WithSpanKind(trace.SpanKindServer))
+	sp.AddEvent("cache miss") // an ordinary event is not an exception
+	sp.RecordError(&net.AddrError{Err: "bad gateway"}, trace.WithStackTrace(true))
+	sp.SetStatus(codes.Error, "upstream answered with nonsense")
+	sp.End()
+	if err := tp.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	got := q.spans()[0]
+	if got.StatusMessage != "upstream answered with nonsense" {
+		t.Errorf("status message = %q", got.StatusMessage)
+	}
+	if len(got.Exceptions) != 1 {
+		t.Fatalf("exceptions = %+v, want 1", got.Exceptions)
+	}
+	x := got.Exceptions[0]
+	if x.Type != "*net.AddrError" || x.Message != "bad gateway" || x.Time.IsZero() {
+		t.Errorf("exception = %+v", x)
+	}
+	if !strings.Contains(x.Stacktrace, "TestExceptionsAreKept") {
+		t.Errorf("stack trace does not name this function:\n%s", x.Stacktrace)
+	}
+}
+
+// Newer instrumentation reports an exception as a log record instead of a
+// span event. Both arrive as exceptions.
+func TestExceptionOnALogRecord(t *testing.T) {
+	stack := "Traceback (most recent call last):\n" + strings.Repeat("  File \"app.py\", line 1\n", 2000) + "ValueError: no such order"
+	body := `{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"billing"}}]},
+	  "scopeLogs":[{"logRecords":[{"timeUnixNano":"1766000000000000000","severityNumber":17,"body":{"stringValue":"request failed"},
+	  "attributes":[{"key":"exception.type","value":{"stringValue":"ValueError"}},{"key":"exception.message","value":{"stringValue":"no such order"}},
+	  {"key":"exception.stacktrace","value":{"stringValue":` + quote(stack) + `}},{"key":"order.id","value":{"intValue":"7"}}]}]}]}]}`
+	req := &collogs.ExportLogsServiceRequest{}
+	if err := unmarshal([]byte(body), true, req); err != nil {
+		t.Fatal(err)
+	}
+	logs, rej := ConvertLogs(req)
+	if len(logs) != 1 || rej.Count != 0 {
+		t.Fatalf("logs = %d, rejected = %+v", len(logs), rej)
+	}
+	x := logs[0].Exception
+	if x == nil || x.Type != "ValueError" || x.Message != "no such order" {
+		t.Fatalf("exception = %+v", x)
+	}
+	// Python puts the error last and Java puts it first, so a long trace
+	// must keep both ends.
+	if len(x.Stacktrace) > telemetry.MaxStackLen || !strings.HasPrefix(x.Stacktrace, "Traceback") || !strings.HasSuffix(x.Stacktrace, "ValueError: no such order") {
+		t.Errorf("stack trace (%d bytes) lost an end", len(x.Stacktrace))
+	}
+	if want := map[string]string{"order.id": "7"}; !maps.Equal(logs[0].Attributes, want) {
+		t.Errorf("attributes = %v, want %v: the exception should not be stored twice", logs[0].Attributes, want)
+	}
+}
+
+func quote(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+func TestShortenKeepsBothEndsAndWholeCharacters(t *testing.T) {
+	for _, n := range []int{100, 101, 102, 103} {
+		got := shorten(strings.Repeat("é", 500), n)
+		if len(got) > n || !utf8.ValidString(got) || !strings.Contains(got, "left out") {
+			t.Errorf("shorten to %d gave %d bytes, valid = %v: %q", n, len(got), utf8.ValidString(got), got)
+		}
+	}
+	if got := shorten("short", 100); got != "short" {
+		t.Errorf("shorten changed a short string to %q", got)
+	}
+}
+
+// Which version sent a span, and from which environment, is on the resource.
+func TestVersionAndEnvironment(t *testing.T) {
+	for _, c := range []struct{ name, attrs, env, version string }{
+		{"current name", `{"key":"deployment.environment.name","value":{"stringValue":"Staging"}},{"key":"service.version","value":{"stringValue":"1.4.2"}}`, "staging", "1.4.2"},
+		{"older name", `{"key":"deployment.environment","value":{"stringValue":"QA 2"}}`, "qa-2", ""},
+		{"both names", `{"key":"deployment.environment.name","value":{"stringValue":"new"}},{"key":"deployment.environment","value":{"stringValue":"old"}}`, "new", ""},
+		{"neither", `{"key":"host.name","value":{"stringValue":"web-1"}}`, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			resource := `"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"web"}},` + c.attrs + `]}`
+			spans := &coltrace.ExportTraceServiceRequest{}
+			if err := unmarshal([]byte(`{"resourceSpans":[{`+resource+`,"scopeSpans":[{"spans":[{"traceId":"5b8efff798038103d269b633813fc60c",
+				"spanId":"eee19b7ec3c1b174","name":"GET /","kind":2,"startTimeUnixNano":"1766000000000000000","endTimeUnixNano":"1766000000001000000"}]}]}]}`), true, spans); err != nil {
+				t.Fatal(err)
+			}
+			got, rej := ConvertTraces(spans)
+			if len(got) != 1 {
+				t.Fatalf("rejected: %+v", rej)
+			}
+			if got[0].Service != "web" || got[0].Environment != c.env || got[0].Version != c.version {
+				t.Errorf("span from %q in %q, version %q; want web in %q, version %q", got[0].Service, got[0].Environment, got[0].Version, c.env, c.version)
+			}
+			logs := &collogs.ExportLogsServiceRequest{}
+			if err := unmarshal([]byte(`{"resourceLogs":[{`+resource+`,"scopeLogs":[{"logRecords":[{"timeUnixNano":"1766000000000000000","body":{"stringValue":"hi"}}]}]}]}`), true, logs); err != nil {
+				t.Fatal(err)
+			}
+			if l, _ := ConvertLogs(logs); l[0].Environment != c.env {
+				t.Errorf("log environment = %q, want %q", l[0].Environment, c.env)
+			}
+		})
 	}
 }

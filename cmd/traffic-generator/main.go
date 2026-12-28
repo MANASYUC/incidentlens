@@ -93,7 +93,13 @@ func main() {
 			g.sent.Add(1)
 			go func() {
 				defer g.inFlight.Add(-1)
-				resp, err := client.Post(target, "application/json", bytes.NewReader(body))
+				req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, target, bytes.NewReader(body))
+				if err != nil {
+					g.count("bad_target")
+					return
+				}
+				req.Header.Set("Content-Type", "application/json")
+				resp, err := client.Do(req)
 				if err != nil {
 					g.count("network_error")
 					return

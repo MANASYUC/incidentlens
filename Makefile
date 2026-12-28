@@ -1,4 +1,4 @@
-.PHONY: check verify evaluate bench test lint up down clean-env psql web
+.PHONY: check verify openapi evaluate bench test lint up down clean-env psql web
 
 check:           ## Fast loop (~1 min): formatting, vet, Go tests, web lint/tests/build
 	$(MAKE) lint test
@@ -7,6 +7,9 @@ check:           ## Fast loop (~1 min): formatting, vet, Go tests, web lint/test
 
 verify:          ## Full loop (~8 min): fresh stack, Collector check, browser end-to-end test
 	scripts/verify.sh
+
+openapi:         ## Write docs/openapi.json again after a change to the API
+	go test ./internal/httpapi -run TestSpecInDocsIsCurrent -update
 
 evaluate:        ## Score incident reports against the demo scenarios' known causes (stack must be running)
 	go run ./cmd/evaluate
@@ -17,9 +20,10 @@ bench:           ## Measure this machine's limits with a separate, temporary dat
 test:            ## Go tests with the race detector
 	go test -race ./...
 
-lint:            ## Formatting and vet checks
+lint:            ## Formatting, vet, and golangci-lint if it is installed
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
 	go vet ./...
+	@if command -v golangci-lint >/dev/null; then golangci-lint run ./...; else echo "golangci-lint is not installed, so only the automated checks run it (https://golangci-lint.run)"; fi
 
 up:              ## Start the full local stack
 	docker compose up --build

@@ -91,7 +91,8 @@ func (j *Jobs) Request(ctx context.Context, incidentID int64, model string, dail
 		RETURNING `+invCols, incidentID, model, dailyLimit))
 	var pgErr *pgconn.PgError
 	overLimit := errors.Is(err, pgx.ErrNoRows)
-	if !overLimit && !(errors.As(err, &pgErr) && pgErr.Code == "23505") { // 23505: one active per incident
+	alreadyActive := errors.As(err, &pgErr) && pgErr.Code == "23505" // one active per incident
+	if !overLimit && !alreadyActive {
 		return inv, err == nil, err
 	}
 	inv, err = scanInv(j.pool.QueryRow(ctx, `
@@ -132,7 +133,7 @@ func (j *Jobs) Get(ctx context.Context, id int64) (*Investigation, error) {
 		return nil, err
 	}
 	if len(ev) > 0 {
-		inv.Evidence = &Evidence{}
+		inv.Evidence = newEvidence()
 		if err := json.Unmarshal(ev, inv.Evidence); err != nil {
 			return nil, err
 		}

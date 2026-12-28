@@ -47,6 +47,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8088/otlp     # or https://incident
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<INGEST_TOKEN>"
 OTEL_SERVICE_NAME=my-service
+OTEL_RESOURCE_ATTRIBUTES=service.version=1.4.2,deployment.environment.name=production
 ```
 
 From another container on the same machine, use `http://host.docker.internal:8088/otlp`.
@@ -67,6 +68,30 @@ From another container on the same machine, use `http://host.docker.internal:808
 
 A worker that dies in the middle of a batch loses nothing: its claim runs out after 30 seconds and the batch is processed again.
 
+### Watch IncidentLens itself
+
+`GET /api/metrics` gives IncidentLens's own numbers in the format that Prometheus, Grafana Agent, Datadog and most other monitors read. It needs the dashboard token. For Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: incidentlens
+    metrics_path: /api/metrics
+    authorization: {credentials_file: /etc/prometheus/incidentlens-token}
+    static_configs: [{targets: ["localhost:8088"]}]
+```
+
+| Number | Worth a warning when |
+| --- | --- |
+| `up` (made by Prometheus) | 0: the API does not answer |
+| `incidentlens_database_up` | 0: the API runs, but its database does not answer |
+| `incidentlens_ingest_oldest_pending_seconds` | Above 60 for 5 minutes: the worker is down or too slow, so incidents are found late |
+| `incidentlens_ingest_batches{state="failed"}` | It grows: telemetry was given up |
+| `incidentlens_alerts_last_24h{state="failed"}` | Above 0: an alert reached nobody |
+| `incidentlens_http_requests_total`, `incidentlens_http_request_duration_seconds` | Many answers with a 5xx `code`, or slow ones. Counted since the API started, by `route` |
+| `incidentlens_incidents_active` | For a graph beside your own numbers. IncidentLens sends its own [alerts](#alerts) |
+
+Watch it from another machine if you can: a monitor on the same host goes down together with it.
+
 ## Data kept
 
 | Data | Kept for |
@@ -75,7 +100,8 @@ A worker that dies in the middle of a batch loses nothing: its claim runs out af
 | 30-second metrics | 14 days, or `RETENTION` if that is longer |
 | Finished ingestion jobs | 1 hour. A repeated batch is recognised that long |
 | Failed ingestion jobs | `RETENTION` |
-| Incidents, timelines, reports with their evidence | Until you delete them |
+| Incidents, timelines, reports with their evidence, alerts sent | Until you delete them |
+| Which versions of a service ran when | 14 days, or `RETENTION` if that is longer |
 
 An incident's evidence-only report is saved two minutes after it ends, so it stays readable. Links in it to traces stop working once those expire.
 
@@ -87,9 +113,36 @@ Set these in `deploy/.env` and run the `up` command again. They apply to the det
 | --- | --- | --- |
 | `DETECT_ERROR_PERCENT` | 5 | A service failing more than this share of its requests is unhealthy |
 | `DETECT_P95_MS` | 500 | A service whose p95 latency is above this is unhealthy |
-| `DETECT_P95_MS_BY_SERVICE` | none | Another latency limit for services that are slow by design: `reports=5000,uploads=3000` |
+| `DETECT_P95_MS_BY_SERVICE` | none | Another latency limit for services that are slow by design: `reports=5000,uploads=3000`. It holds in every environment unless one has its own: `reports@staging=9000` |
 
 An incident on a service you retired or renamed never recovers by itself. Close it on its page, signed in as admin.
+
+## Alerts
+
+IncidentLens can post to Slack, Discord or any web address when an incident opens and when it ends. Put the address in `deploy/.env` and run the `up` command again:
+
+```sh
+ALERT_WEBHOOK_URL=https://hooks.slack.com/services/...     # several: separate them with commas
+```
+
+| For | Get the address from |
+| --- | --- |
+| Slack | [Create an app](https://api.slack.com/apps), turn on *Incoming Webhooks*, add one to a channel |
+| Discord | Channel settings, *Integrations*, *Webhooks*, *New Webhook*, *Copy Webhook URL* |
+| Anything else | Your own server. It gets JSON with `type` (`incident.opened`, `incident.resolved`, `incident.closed`), `timestamp` and `data` |
+
+Then open **Incidents** in the dashboard, signed in as admin, and press *Send a test*.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `ALERT_WEBHOOK_URL` | none | Where to post. **Treat it as a password**: whoever has it can post there. The dashboard and logs show only its kind and host |
+| `ALERT_ENVIRONMENTS` | all | Only these environments: `production` or `production,staging` |
+| `ALERT_WEBHOOK_SECRET` | none | Signs messages to your own server the [Standard Webhooks](https://www.standardwebhooks.com) way, so it can tell they are genuine. Make one with `echo "whsec_$(openssl rand -base64 32)"` |
+| `DASHBOARD_URL` | `http://localhost:8088`, or your domain | The link in each message |
+
+One message when an incident opens and one when it ends, nothing in between. If an address does not answer, IncidentLens tries again for about half an hour. After
+that the incident's page and the overview say what went wrong. A message can arrive twice if the worker is stopped at the wrong moment; `webhook-id` is the same both times.
+**IncidentLens cannot tell you that it is down itself.** Have something outside watch `/api/readyz`.
 
 ## Back up and restore
 

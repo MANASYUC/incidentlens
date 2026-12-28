@@ -1,0 +1,4679 @@
+{
+  "components": {
+    "schemas": {
+      "Address": {
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "host"
+        ],
+        "type": "object"
+      },
+      "Alert": {
+        "properties": {
+          "alert_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "attempts": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "incident_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "sent_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/Address"
+          }
+        },
+        "required": [
+          "alert_id",
+          "kind",
+          "incident_id",
+          "state",
+          "attempts",
+          "error",
+          "created_at",
+          "sent_at",
+          "target"
+        ],
+        "type": "object"
+      },
+      "AlertsResponse": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/Alert"
+            },
+            "type": "array"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets",
+          "alerts"
+        ],
+        "type": "object"
+      },
+      "Baseline": {
+        "properties": {
+          "error_rate": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "p95_ms": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "requests": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "windows": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "windows",
+          "requests",
+          "error_rate",
+          "p95_ms",
+          "ids"
+        ],
+        "type": "object"
+      },
+      "Batch": {
+        "properties": {
+          "batch_id": {
+            "type": "string"
+          },
+          "logs": {
+            "items": {
+              "$ref": "#/components/schemas/Log"
+            },
+            "type": "array"
+          },
+          "schema_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/Span"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "schema_version",
+          "batch_id"
+        ],
+        "type": "object"
+      },
+      "Cause": {
+        "properties": {
+          "broken": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "dependency": {
+            "type": "string"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/SpanExample"
+            },
+            "type": "array"
+          },
+          "instrumented": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "median_call_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "share": {
+            "format": "double",
+            "type": "number"
+          },
+          "where": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "where",
+          "instrumented",
+          "count",
+          "share",
+          "median_call_ms",
+          "examples"
+        ],
+        "type": "object"
+      },
+      "DemoStatusResponse": {
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/Run"
+            },
+            "type": "array"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/Scenario"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "scenarios",
+          "runs"
+        ],
+        "type": "object"
+      },
+      "Dependency": {
+        "properties": {
+          "calls": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "errors": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "instrumented": {
+            "type": "boolean"
+          },
+          "p95_ms": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "service": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "calls",
+          "errors",
+          "p95_ms",
+          "instrumented"
+        ],
+        "type": "object"
+      },
+      "Edge": {
+        "properties": {
+          "calls": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "errors": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "p95_ms": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "sample_trace_id": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "calls",
+          "errors",
+          "p95_ms",
+          "sample_trace_id"
+        ],
+        "type": "object"
+      },
+      "ErrorBody": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "details": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ErrorGroup": {
+        "properties": {
+          "example_id": {
+            "type": "string"
+          },
+          "first": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "requests": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "service": {
+            "type": "string"
+          },
+          "stacktrace": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "type",
+          "message",
+          "requests",
+          "first",
+          "last",
+          "example_id",
+          "trace_id"
+        ],
+        "type": "object"
+      },
+      "Event": {
+        "properties": {
+          "error_rate": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "evidence_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "p95_ms": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "request_count": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "window_start": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "recorded_at",
+          "kind",
+          "message",
+          "window_start",
+          "request_count",
+          "error_rate",
+          "p95_ms"
+        ],
+        "type": "object"
+      },
+      "Evidence": {
+        "properties": {
+          "bad_spans": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/Baseline"
+          },
+          "callers": {
+            "items": {
+              "$ref": "#/components/schemas/Dependency"
+            },
+            "type": "array"
+          },
+          "causes": {
+            "items": {
+              "$ref": "#/components/schemas/Cause"
+            },
+            "type": "array"
+          },
+          "dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/Dependency"
+            },
+            "type": "array"
+          },
+          "exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorGroup"
+            },
+            "type": "array"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "incident": {
+            "$ref": "#/components/schemas/Incident"
+          },
+          "logs": {
+            "items": {
+              "$ref": "#/components/schemas/LogGroup"
+            },
+            "type": "array"
+          },
+          "problem": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "related": {
+            "items": {
+              "$ref": "#/components/schemas/RelatedIncident"
+            },
+            "type": "array"
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/Release"
+            },
+            "type": "array"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RuleSummary"
+          },
+          "silence": {
+            "$ref": "#/components/schemas/Silence"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceWindow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "incident",
+          "from",
+          "to",
+          "rules",
+          "baseline",
+          "windows",
+          "problem",
+          "causes",
+          "bad_spans",
+          "truncated",
+          "exceptions",
+          "releases",
+          "logs",
+          "dependencies",
+          "callers",
+          "related",
+          "gaps"
+        ],
+        "type": "object"
+      },
+      "EvidenceWindow": {
+        "properties": {
+          "error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "p95_ms": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "request_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unhealthy": {
+            "type": "boolean"
+          },
+          "window_start": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "window_start",
+          "request_count",
+          "error_rate",
+          "p95_ms",
+          "unhealthy"
+        ],
+        "type": "object"
+      },
+      "Exception": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "stacktrace": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "ExceptionInfo": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "stacktrace": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "message",
+          "stacktrace"
+        ],
+        "type": "object"
+      },
+      "ExceptionRow": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "span_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stacktrace": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recorded_at",
+          "service",
+          "span_id",
+          "type",
+          "message",
+          "stacktrace"
+        ],
+        "type": "object"
+      },
+      "GraphResponse": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/Edge"
+            },
+            "type": "array"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "nodes",
+          "edges"
+        ],
+        "type": "object"
+      },
+      "HealthResponse": {
+        "properties": {
+          "database": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version"
+        ],
+        "type": "object"
+      },
+      "Hypothesis": {
+        "properties": {
+          "confidence": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reasoning": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "confidence",
+          "evidence_ids",
+          "reasoning"
+        ],
+        "type": "object"
+      },
+      "Incident": {
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "first_window": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "incident_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_window": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "peak_error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "peak_p95_ms": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "resolved_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incident_id",
+          "fingerprint",
+          "kind",
+          "service",
+          "status",
+          "title",
+          "opened_at",
+          "updated_at",
+          "resolved_at",
+          "first_window",
+          "last_window",
+          "peak_error_rate",
+          "peak_p95_ms"
+        ],
+        "type": "object"
+      },
+      "IncidentResponse": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "type": "array"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "first_window": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "incident_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_window": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "peak_error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "peak_p95_ms": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "related": {
+            "items": {
+              "$ref": "#/components/schemas/Related"
+            },
+            "type": "array"
+          },
+          "resolved_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RulesResponse"
+          },
+          "sample_traces": {
+            "items": {
+              "$ref": "#/components/schemas/SampleTrace"
+            },
+            "type": "array"
+          },
+          "service": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incident_id",
+          "fingerprint",
+          "kind",
+          "service",
+          "status",
+          "title",
+          "opened_at",
+          "updated_at",
+          "resolved_at",
+          "first_window",
+          "last_window",
+          "peak_error_rate",
+          "peak_p95_ms",
+          "events",
+          "related",
+          "sample_traces",
+          "rules"
+        ],
+        "type": "object"
+      },
+      "IncidentsResponse": {
+        "properties": {
+          "incidents": {
+            "items": {
+              "$ref": "#/components/schemas/Incident"
+            },
+            "type": "array"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RulesResponse"
+          }
+        },
+        "required": [
+          "incidents",
+          "rules"
+        ],
+        "type": "object"
+      },
+      "IngestResponse": {
+        "properties": {
+          "accepted_items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "batch_id": {
+            "type": "string"
+          },
+          "duplicate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "batch_id",
+          "accepted_items",
+          "duplicate"
+        ],
+        "type": "object"
+      },
+      "Investigation": {
+        "properties": {
+          "attempts": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Evidence"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "incident_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "investigation_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "output_tokens": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "type": "array"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Report"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "investigation_id",
+          "incident_id",
+          "state",
+          "attempts",
+          "model",
+          "report",
+          "problems",
+          "warnings",
+          "error",
+          "input_tokens",
+          "output_tokens",
+          "duration_ms",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "type": "object"
+      },
+      "InvestigationsResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "investigations": {
+            "items": {
+              "$ref": "#/components/schemas/Investigation"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "investigations"
+        ],
+        "type": "object"
+      },
+      "Log": {
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "exception": {
+            "$ref": "#/components/schemas/Exception"
+          },
+          "level": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "span_id": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "timestamp",
+          "service",
+          "level",
+          "message"
+        ],
+        "type": "object"
+      },
+      "LogGroup": {
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "example_id": {
+            "type": "string"
+          },
+          "first": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "level",
+          "message",
+          "count",
+          "first",
+          "last",
+          "example_id",
+          "trace_id"
+        ],
+        "type": "object"
+      },
+      "LogRow": {
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "exception": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExceptionInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "span_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "event_id",
+          "recorded_at",
+          "service",
+          "level",
+          "message",
+          "trace_id",
+          "span_id",
+          "exception"
+        ],
+        "type": "object"
+      },
+      "LogsResponse": {
+        "properties": {
+          "logs": {
+            "items": {
+              "$ref": "#/components/schemas/LogRow"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "logs",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "MetricWindow": {
+        "properties": {
+          "error_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "p50_ms": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_ms": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "request_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rps": {
+            "format": "double",
+            "type": "number"
+          },
+          "service": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verdict_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "window_start": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "service",
+          "window_start",
+          "request_count",
+          "error_count",
+          "error_rate",
+          "rps",
+          "p50_ms",
+          "p95_ms",
+          "verdict",
+          "verdict_reason"
+        ],
+        "type": "object"
+      },
+      "Problem": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "message"
+        ],
+        "type": "object"
+      },
+      "Related": {
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "first_window": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "incident_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_window": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "peak_error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "peak_p95_ms": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "resolved_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sample_trace_id": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "shared_traces": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incident_id",
+          "fingerprint",
+          "kind",
+          "service",
+          "status",
+          "title",
+          "opened_at",
+          "updated_at",
+          "resolved_at",
+          "first_window",
+          "last_window",
+          "peak_error_rate",
+          "peak_p95_ms",
+          "shared_traces",
+          "sample_trace_id"
+        ],
+        "type": "object"
+      },
+      "RelatedIncident": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "incident_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "relation": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "shared_traces": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "incident_id",
+          "service",
+          "status",
+          "shared_traces",
+          "relation"
+        ],
+        "type": "object"
+      },
+      "Release": {
+        "properties": {
+          "bad": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "previous": {
+            "type": "string"
+          },
+          "previous_bad": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "previous_requests": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "requests": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "seconds_before": {
+            "format": "double",
+            "type": "number"
+          },
+          "service": {
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "service",
+          "version",
+          "previous",
+          "since",
+          "seconds_before",
+          "requests",
+          "bad",
+          "previous_requests",
+          "previous_bad"
+        ],
+        "type": "object"
+      },
+      "Report": {
+        "properties": {
+          "hypotheses": {
+            "items": {
+              "$ref": "#/components/schemas/Hypothesis"
+            },
+            "type": "array"
+          },
+          "inconclusive": {
+            "type": "boolean"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "observed_impact": {
+            "$ref": "#/components/schemas/Statement"
+          },
+          "recommended_checks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "observed_impact",
+          "hypotheses",
+          "recommended_checks",
+          "limitations",
+          "inconclusive"
+        ],
+        "type": "object"
+      },
+      "ReportResponse": {
+        "properties": {
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Evidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "type": "array"
+          },
+          "report": {
+            "$ref": "#/components/schemas/Report"
+          },
+          "saved_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "report",
+          "evidence",
+          "problems",
+          "saved_at"
+        ],
+        "type": "object"
+      },
+      "ResetResponse": {
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "RuleSummary": {
+        "properties": {
+          "max_error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "max_p95_ms": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "max_error_rate",
+          "max_p95_ms"
+        ],
+        "type": "object"
+      },
+      "RulesResponse": {
+        "properties": {
+          "max_error_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "max_p95_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "min_bad": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "min_requests": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "open_after": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "resolve_after": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "window_seconds": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_error_rate",
+          "max_p95_ms",
+          "min_requests",
+          "min_bad",
+          "open_after",
+          "resolve_after",
+          "window_seconds"
+        ],
+        "type": "object"
+      },
+      "Run": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "params": {},
+          "run_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scenario": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "stopped_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "run_id",
+          "scenario",
+          "params",
+          "started_at",
+          "ends_at",
+          "stopped_at",
+          "active"
+        ],
+        "type": "object"
+      },
+      "SampleTrace": {
+        "properties": {
+          "duration_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "http_status": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "operation": {
+            "type": "string"
+          },
+          "start_time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "operation",
+          "start_time",
+          "duration_ms",
+          "status",
+          "http_status"
+        ],
+        "type": "object"
+      },
+      "Scenario": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "description",
+          "expected"
+        ],
+        "type": "object"
+      },
+      "ServiceSummary": {
+        "properties": {
+          "active_incident_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "environment": {
+            "type": "string"
+          },
+          "error_rate": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "errors": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "first_seen_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "health": {
+            "type": "string"
+          },
+          "health_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "instrumented": {
+            "type": "boolean"
+          },
+          "last_span_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_p95_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "p95_ms": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "requests": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rps": {
+            "format": "double",
+            "type": "number"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version_since": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "environment",
+          "first_seen_at",
+          "last_span_at",
+          "requests",
+          "errors",
+          "error_rate",
+          "rps",
+          "p95_ms",
+          "instrumented",
+          "max_p95_ms",
+          "health",
+          "health_reason",
+          "version",
+          "version_since",
+          "active_incident_id"
+        ],
+        "type": "object"
+      },
+      "ServicesResponse": {
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RulesResponse"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceSummary"
+            },
+            "type": "array"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "services",
+          "rules"
+        ],
+        "type": "object"
+      },
+      "SessionResponse": {
+        "properties": {
+          "auth_required": {
+            "type": "boolean"
+          },
+          "demo": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "auth_required",
+          "role",
+          "demo"
+        ],
+        "type": "object"
+      },
+      "SignInRequest": {
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "Silence": {
+        "properties": {
+          "callers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "calls_since": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/SpanExample"
+            },
+            "type": "array"
+          },
+          "failed_since": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_window": {
+            "type": "string"
+          },
+          "requests_per_second": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "last_window",
+          "last_seen",
+          "requests_per_second",
+          "calls_since",
+          "failed_since",
+          "callers",
+          "examples"
+        ],
+        "type": "object"
+      },
+      "Span": {
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "end_time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/Exception"
+            },
+            "type": "array"
+          },
+          "http_status": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "parent_span_id": {
+            "type": "string"
+          },
+          "peer_service": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "span_id": {
+            "type": "string"
+          },
+          "start_time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "status_message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "span_id",
+          "service",
+          "operation",
+          "kind",
+          "start_time",
+          "end_time",
+          "status"
+        ],
+        "type": "object"
+      },
+      "SpanExample": {
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "call_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "duration_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "http_status": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "start_time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "trace_id",
+          "operation",
+          "start_time",
+          "duration_ms",
+          "status",
+          "http_status"
+        ],
+        "type": "object"
+      },
+      "SpanRow": {
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "duration_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "end_time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "http_status": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "parent_span_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "peer_service": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service": {
+            "type": "string"
+          },
+          "span_id": {
+            "type": "string"
+          },
+          "start_time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "status_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "trace_id",
+          "span_id",
+          "parent_span_id",
+          "service",
+          "operation",
+          "kind",
+          "start_time",
+          "end_time",
+          "duration_ms",
+          "status",
+          "http_status",
+          "peer_service",
+          "version",
+          "status_message"
+        ],
+        "type": "object"
+      },
+      "StartScenarioRequest": {
+        "properties": {
+          "duration_seconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scenario": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario"
+        ],
+        "type": "object"
+      },
+      "Statement": {
+        "properties": {
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "evidence_ids"
+        ],
+        "type": "object"
+      },
+      "Stats": {
+        "properties": {
+          "done_last_5m": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "items_last_5m": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "oldest_pending_age_seconds": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pending": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "running": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pending",
+          "running",
+          "failed",
+          "done_last_5m",
+          "items_last_5m",
+          "oldest_pending_age_seconds"
+        ],
+        "type": "object"
+      },
+      "TestAlertResponse": {
+        "properties": {
+          "targets": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "targets"
+        ],
+        "type": "object"
+      },
+      "Trace": {
+        "properties": {
+          "exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/ExceptionRow"
+            },
+            "type": "array"
+          },
+          "logs": {
+            "items": {
+              "$ref": "#/components/schemas/LogRow"
+            },
+            "type": "array"
+          },
+          "missing_parents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/SpanRow"
+            },
+            "type": "array"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "spans",
+          "logs",
+          "exceptions",
+          "missing_parents"
+        ],
+        "type": "object"
+      },
+      "TraceSummary": {
+        "properties": {
+          "complete": {
+            "type": "boolean"
+          },
+          "duration_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "has_error": {
+            "type": "boolean"
+          },
+          "root_operation": {
+            "type": "string"
+          },
+          "root_service": {
+            "type": "string"
+          },
+          "services": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "span_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "start_time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "root_service",
+          "root_operation",
+          "start_time",
+          "duration_ms",
+          "span_count",
+          "services",
+          "has_error",
+          "complete"
+        ],
+        "type": "object"
+      },
+      "TracesResponse": {
+        "properties": {
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "traces": {
+            "items": {
+              "$ref": "#/components/schemas/TraceSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "traces",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "Version": {
+        "properties": {
+          "last_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "since",
+          "last_seen"
+        ],
+        "type": "object"
+      },
+      "VersionsResponse": {
+        "properties": {
+          "service": {
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/Version"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "service",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "WindowsResponse": {
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "window_seconds": {
+            "format": "double",
+            "type": "number"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/MetricWindow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "window_seconds",
+          "windows"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "ingestToken": {
+        "description": "The ingest token. It can send telemetry and nothing else.",
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "session": {
+        "description": "Set by signing in.",
+        "in": "cookie",
+        "name": "incidentlens_session",
+        "type": "apiKey"
+      },
+      "token": {
+        "description": "The dashboard token (reads) or the admin token (reads and actions).",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Finds incidents in OpenTelemetry data and says what probably caused them. The guide with examples is docs/api.md in the repository.",
+    "title": "IncidentLens API",
+    "version": "dev"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/healthz": {
+      "get": {
+        "description": "Never touches the database. Needs no token.",
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [],
+        "summary": "Is the process running?",
+        "tags": [
+          "Server"
+        ]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "description": "In the Prometheus text format: requests, their durations, the queue, active incidents and alerts. Needs any sign-in.",
+        "operationId": "getServerMetrics",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "IncidentLens's own health numbers",
+        "tags": [
+          "Server"
+        ]
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "Answers 503 while the database cannot be reached. Needs no token.",
+        "operationId": "getReadiness",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Can it serve requests?",
+        "tags": [
+          "Server"
+        ]
+      }
+    },
+    "/v1/alerts": {
+      "get": {
+        "description": "Newest first. An address is shown only by its kind and host, because the rest of it is a secret. Needs any sign-in.",
+        "operationId": "listAlerts",
+        "parameters": [
+          {
+            "description": "Only alerts about this incident.",
+            "in": "query",
+            "name": "incident_id",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many to return.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Alerts that were sent",
+        "tags": [
+          "Alerts"
+        ]
+      }
+    },
+    "/v1/alerts/test": {
+      "post": {
+        "description": "Answers before it is delivered; the list says how it went. Needs the admin token.",
+        "operationId": "sendTestAlert",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestAlertResponse"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Send a test alert",
+        "tags": [
+          "Alerts"
+        ]
+      }
+    },
+    "/v1/demo/reset": {
+      "post": {
+        "description": "Puts every demo service back to normal. Needs the admin token.",
+        "operationId": "resetDemo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Stop the failure",
+        "tags": [
+          "Demo"
+        ]
+      }
+    },
+    "/v1/demo/scenarios": {
+      "post": {
+        "description": "It ends by itself after duration_seconds, at most 600. Needs the admin token.",
+        "operationId": "startScenario",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartScenarioRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Play a failure",
+        "tags": [
+          "Demo"
+        ]
+      }
+    },
+    "/v1/demo/status": {
+      "get": {
+        "description": "And the ones it has played. Needs any sign-in.",
+        "operationId": "getDemo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoStatusResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Failures the demo can play",
+        "tags": [
+          "Demo"
+        ]
+      }
+    },
+    "/v1/incidents": {
+      "get": {
+        "description": "Newest first. Needs any sign-in.",
+        "operationId": "listIncidents",
+        "parameters": [
+          {
+            "description": "active is open or recovering.",
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "enum": [
+                "active",
+                "open",
+                "recovering",
+                "resolved"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "List incidents",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/v1/incidents/{id}": {
+      "get": {
+        "description": "Its timeline, related incidents and example requests. Needs any sign-in.",
+        "operationId": "getIncident",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "One incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/v1/incidents/{id}/close": {
+      "post": {
+        "description": "For one that will not end by itself. Needs the admin token.",
+        "operationId": "closeIncident",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Close an active incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/v1/incidents/{id}/investigations": {
+      "get": {
+        "description": "Newest first. Needs any sign-in.",
+        "operationId": "listInvestigations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvestigationsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "AI investigations of an incident",
+        "tags": [
+          "AI investigations"
+        ]
+      },
+      "post": {
+        "description": "Each one costs money. 200 means one is already on its way. Needs the admin token.",
+        "operationId": "startInvestigation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Investigation"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Investigation"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Ask Claude to investigate",
+        "tags": [
+          "AI investigations"
+        ]
+      }
+    },
+    "/v1/incidents/{id}/report": {
+      "get": {
+        "description": "Every statement names the evidence it rests on. Written by fixed rules, not by AI. Needs any sign-in.",
+        "operationId": "getReport",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "What probably caused it",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/v1/ingestion": {
+      "get": {
+        "description": "Batches waiting, being worked on and given up, and the age of the oldest one. Needs any sign-in.",
+        "operationId": "getIngestion",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stats"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "How the queue is doing",
+        "tags": [
+          "Telemetry"
+        ]
+      }
+    },
+    "/v1/investigations/{id}": {
+      "get": {
+        "description": "With the evidence that Claude was given. Needs any sign-in.",
+        "operationId": "getInvestigation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Investigation"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "One AI investigation",
+        "tags": [
+          "AI investigations"
+        ]
+      }
+    },
+    "/v1/logs": {
+      "get": {
+        "description": "Newest first. Needs any sign-in.",
+        "operationId": "listLogs",
+        "parameters": [
+          {
+            "description": "Look back this far from now. The default is 15.",
+            "in": "query",
+            "name": "minutes",
+            "schema": {
+              "maximum": 360,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Start of the range, instead of minutes. A range is at most 6 hours.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the range. The default is now.",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this service, such as checkout or checkout@staging.",
+            "in": "query",
+            "name": "service",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "This level or a more serious one.",
+            "in": "query",
+            "name": "level",
+            "schema": {
+              "enum": [
+                "debug",
+                "info",
+                "warn",
+                "error"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs of this trace.",
+            "in": "query",
+            "name": "trace_id",
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only messages that contain this text.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "next_cursor from the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Search logs",
+        "tags": [
+          "Traces and logs"
+        ]
+      }
+    },
+    "/v1/metrics": {
+      "get": {
+        "description": "One row per service and 30 seconds, with the verdict it was given. Needs any sign-in.",
+        "operationId": "listWindows",
+        "parameters": [
+          {
+            "description": "Look back this far from now. The default is 15.",
+            "in": "query",
+            "name": "minutes",
+            "schema": {
+              "maximum": 360,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Start of the range, instead of minutes. A range is at most 6 hours.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the range. The default is now.",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this service, such as checkout or checkout@staging.",
+            "in": "query",
+            "name": "service",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WindowsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Requests, errors and latency over time",
+        "tags": [
+          "Services"
+        ]
+      }
+    },
+    "/v1/openapi.json": {
+      "get": {
+        "description": "OpenAPI 3.1. Needs any sign-in.",
+        "operationId": "getOpenAPI",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "This description",
+        "tags": [
+          "Server"
+        ]
+      }
+    },
+    "/v1/services": {
+      "get": {
+        "description": "Rates are over the range that was asked for. Needs any sign-in.",
+        "operationId": "listServices",
+        "parameters": [
+          {
+            "description": "Look back this far from now. The default is 15.",
+            "in": "query",
+            "name": "minutes",
+            "schema": {
+              "maximum": 360,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Start of the range, instead of minutes. A range is at most 6 hours.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the range. The default is now.",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServicesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "List services with their health",
+        "tags": [
+          "Services"
+        ]
+      }
+    },
+    "/v1/services/graph": {
+      "get": {
+        "description": "Each edge has a sample trace, a failed one if any failed. Needs any sign-in.",
+        "operationId": "getServiceMap",
+        "parameters": [
+          {
+            "description": "Look back this far from now. The default is 15.",
+            "in": "query",
+            "name": "minutes",
+            "schema": {
+              "maximum": 360,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Start of the range, instead of minutes. A range is at most 6 hours.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the range. The default is now.",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Which service calls which",
+        "tags": [
+          "Services"
+        ]
+      }
+    },
+    "/v1/services/{service}/versions": {
+      "get": {
+        "description": "Newest first. A version that came back has two entries. Needs any sign-in.",
+        "operationId": "listVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Versions a service has run",
+        "tags": [
+          "Services"
+        ]
+      }
+    },
+    "/v1/session": {
+      "delete": {
+        "description": "Clears the session cookie. Needs no token.",
+        "operationId": "signOut",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [],
+        "summary": "Sign out",
+        "tags": [
+          "Session"
+        ]
+      },
+      "get": {
+        "description": "Says whether a sign-in is needed, and which role the caller has. Needs no token.",
+        "operationId": "getSession",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [],
+        "summary": "Who am I?",
+        "tags": [
+          "Session"
+        ]
+      },
+      "post": {
+        "description": "Exchanges a token for a session cookie. Ten wrong tokens in a minute block the caller for the rest of it. Needs no token.",
+        "operationId": "signIn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [],
+        "summary": "Sign in",
+        "tags": [
+          "Session"
+        ]
+      }
+    },
+    "/v1/telemetry/batches": {
+      "post": {
+        "description": "202 means safely stored, not yet processed. Sending the same batch_id again changes nothing. Programs that use OpenTelemetry send OTLP instead, which is not described here. Needs the ingest token.",
+        "operationId": "sendBatch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Batch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestResponse"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "ingestToken": []
+          }
+        ],
+        "summary": "Send spans and logs",
+        "tags": [
+          "Telemetry"
+        ]
+      }
+    },
+    "/v1/traces": {
+      "get": {
+        "description": "Newest first. Needs any sign-in.",
+        "operationId": "listTraces",
+        "parameters": [
+          {
+            "description": "Look back this far from now. The default is 15.",
+            "in": "query",
+            "name": "minutes",
+            "schema": {
+              "maximum": 360,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Start of the range, instead of minutes. A range is at most 6 hours.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the range. The default is now.",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this service, such as checkout or checkout@staging.",
+            "in": "query",
+            "name": "service",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "error: only traces with a failed span.",
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "enum": [
+                "error"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces at least this long.",
+            "in": "query",
+            "name": "min_duration_ms",
+            "schema": {
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "How many to return.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "next_cursor from the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TracesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Search traces",
+        "tags": [
+          "Traces and logs"
+        ]
+      }
+    },
+    "/v1/traces/{traceID}": {
+      "get": {
+        "description": "Its spans, its logs and the errors the code recorded, with stack traces. Needs any sign-in.",
+        "operationId": "getTrace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "traceID",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trace"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "One trace",
+        "tags": [
+          "Traces and logs"
+        ]
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8088/api"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Server"
+    },
+    {
+      "name": "Session"
+    },
+    {
+      "name": "Telemetry"
+    },
+    {
+      "name": "Services"
+    },
+    {
+      "name": "Traces and logs"
+    },
+    {
+      "name": "Incidents"
+    },
+    {
+      "name": "AI investigations"
+    },
+    {
+      "name": "Alerts"
+    },
+    {
+      "name": "Demo"
+    }
+  ]
+}

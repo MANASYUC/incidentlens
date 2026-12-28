@@ -10,10 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	collogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -60,10 +62,10 @@ func ConvertTraces(req *coltrace.ExportTraceServiceRequest) ([]telemetry.Span, R
 	var out []telemetry.Span
 	var rej Rejected
 	for _, rs := range req.GetResourceSpans() {
-		service := serviceName(rs.GetResource())
+		from := readOrigin(rs.GetResource())
 		for _, ss := range rs.GetScopeSpans() {
 			for _, s := range ss.GetSpans() {
-				sp, err := convertSpan(service, s)
+				sp, err := convertSpan(from, s)
 				if err == nil {
 					err = validItem(telemetry.Batch{Spans: []telemetry.Span{sp}})
 				}
@@ -78,19 +80,22 @@ func ConvertTraces(req *coltrace.ExportTraceServiceRequest) ([]telemetry.Span, R
 	return out, rej
 }
 
-func convertSpan(service string, s *tracepb.Span) (telemetry.Span, error) {
+func convertSpan(from origin, s *tracepb.Span) (telemetry.Span, error) {
 	if len(s.GetTraceId()) != 16 || len(s.GetSpanId()) != 8 {
 		return telemetry.Span{}, fmt.Errorf("trace_id must be 16 bytes and span_id 8 bytes")
 	}
 	sp := telemetry.Span{
 		TraceID:   hex.EncodeToString(s.GetTraceId()),
 		SpanID:    hex.EncodeToString(s.GetSpanId()),
-		Service:   service,
+		Service:   from.service,
 		Operation: truncate(s.GetName(), 256),
 		Kind:      kind(s.GetKind()),
-		StartTime: time.Unix(0, int64(s.GetStartTimeUnixNano())).UTC(),
-		EndTime:   time.Unix(0, int64(s.GetEndTimeUnixNano())).UTC(),
+		StartTime: nanos(s.GetStartTimeUnixNano()),
+		EndTime:   nanos(s.GetEndTimeUnixNano()),
 		Status:    telemetry.StatusOK,
+
+		Version:     from.version,
+		Environment: from.environment,
 	}
 	if sp.Operation == "" {
 		sp.Operation = "unnamed"
@@ -100,6 +105,16 @@ func convertSpan(service string, s *tracepb.Span) (telemetry.Span, error) {
 	}
 	if s.GetStatus().GetCode() == tracepb.Status_STATUS_CODE_ERROR {
 		sp.Status = telemetry.StatusError
+		sp.StatusMessage = truncate(s.GetStatus().GetMessage(), telemetry.MaxStringLen)
+	}
+	for _, ev := range s.GetEvents() {
+		if ev.GetName() != "exception" || len(sp.Exceptions) == telemetry.MaxExceptions {
+			continue
+		}
+		if x := exception(ev.GetAttributes()); x != nil {
+			x.Time = nanos(ev.GetTimeUnixNano())
+			sp.Exceptions = append(sp.Exceptions, *x)
+		}
 	}
 
 	attrs := map[string]string{}
@@ -147,10 +162,10 @@ func ConvertLogs(req *collogs.ExportLogsServiceRequest) ([]telemetry.Log, Reject
 	var out []telemetry.Log
 	var rej Rejected
 	for _, rl := range req.GetResourceLogs() {
-		service := serviceName(rl.GetResource())
+		from := readOrigin(rl.GetResource())
 		for _, sl := range rl.GetScopeLogs() {
 			for _, r := range sl.GetLogRecords() {
-				l, err := convertLog(service, r)
+				l, err := convertLog(from, r)
 				if err == nil {
 					err = validItem(telemetry.Batch{Logs: []telemetry.Log{l}})
 				}
@@ -165,7 +180,7 @@ func ConvertLogs(req *collogs.ExportLogsServiceRequest) ([]telemetry.Log, Reject
 	return out, rej
 }
 
-func convertLog(service string, r *logspb.LogRecord) (telemetry.Log, error) {
+func convertLog(from origin, r *logspb.LogRecord) (telemetry.Log, error) {
 	ts := r.GetTimeUnixNano()
 	if ts == 0 {
 		ts = r.GetObservedTimeUnixNano()
@@ -178,10 +193,11 @@ func convertLog(service string, r *logspb.LogRecord) (telemetry.Log, error) {
 		msg = "(empty)"
 	}
 	l := telemetry.Log{
-		Timestamp: time.Unix(0, int64(ts)).UTC(),
-		Service:   service,
-		Level:     level(r.GetSeverityNumber(), r.GetSeverityText()),
-		Message:   truncate(msg, telemetry.MaxStringLen),
+		Timestamp:   nanos(ts),
+		Service:     from.service,
+		Environment: from.environment,
+		Level:       level(r.GetSeverityNumber(), r.GetSeverityText()),
+		Message:     truncate(msg, telemetry.MaxStringLen),
 	}
 	if len(r.GetTraceId()) == 16 {
 		l.TraceID = hex.EncodeToString(r.GetTraceId())
@@ -189,8 +205,12 @@ func convertLog(service string, r *logspb.LogRecord) (telemetry.Log, error) {
 	if len(r.GetSpanId()) == 8 {
 		l.SpanID = hex.EncodeToString(r.GetSpanId())
 	}
+	l.Exception = exception(r.GetAttributes())
 	attrs := map[string]string{}
 	for _, kv := range r.GetAttributes() {
+		if l.Exception != nil && strings.HasPrefix(kv.GetKey(), "exception.") {
+			continue // kept in l.Exception
+		}
 		if len(attrs) < telemetry.MaxAttributes {
 			attrs[truncate(kv.GetKey(), 128)] = truncate(valueString(kv.GetValue()), telemetry.MaxStringLen)
 		}
@@ -201,26 +221,64 @@ func convertLog(service string, r *logspb.LogRecord) (telemetry.Log, error) {
 	// OTLP logs have no ID. Derive one from the record's content so a
 	// retried export deduplicates instead of storing the log twice.
 	h := sha256.New()
-	fmt.Fprintf(h, "%s|%d|%s|%s|%s|%s", service, ts, l.TraceID, l.SpanID, l.Level, msg)
+	fmt.Fprintf(h, "%s|%d|%s|%s|%s|%s", telemetry.ServiceKey(from.service, from.environment), ts, l.TraceID, l.SpanID, l.Level, msg)
 	// Sorted keys: Go map order is random, and the ID must be the same
 	// every time the same record is sent, however it is batched.
 	for _, k := range slices.Sorted(maps.Keys(attrs)) {
 		fmt.Fprintf(h, "|%s=%s", k, attrs[k])
 	}
+	if x := l.Exception; x != nil {
+		fmt.Fprintf(h, "|%s|%s|%s", x.Type, x.Message, x.Stacktrace)
+	}
 	l.EventID = "otlp-" + hex.EncodeToString(h.Sum(nil))[:32]
 	return l, nil
 }
 
-// serviceName reads the standard service.name resource attribute.
-func serviceName(r *resource.Resource) string {
-	for _, kv := range r.GetAttributes() {
-		if kv.GetKey() == "service.name" {
-			if s := serviceSlug(valueString(kv.GetValue())); s != "" {
-				return s
-			}
+// exception reads the standard exception.* attributes. OpenTelemetry puts them
+// on a span event named "exception", or in newer versions on a log record. It
+// returns nil when there is neither a type nor a message.
+func exception(attrs []*common.KeyValue) *telemetry.Exception {
+	var x telemetry.Exception
+	for _, kv := range attrs {
+		switch v := valueString(kv.GetValue()); kv.GetKey() {
+		case "exception.type":
+			x.Type = truncate(v, 256)
+		case "exception.message":
+			x.Message = truncate(v, telemetry.MaxStringLen)
+		case "exception.stacktrace":
+			x.Stacktrace = shorten(v, telemetry.MaxStackLen)
 		}
 	}
-	return "unknown-service"
+	if x.Type == "" && x.Message == "" {
+		return nil
+	}
+	return &x
+}
+
+// origin is who sent the telemetry, from the resource attributes.
+type origin struct{ service, version, environment string }
+
+func readOrigin(r *resource.Resource) origin {
+	o := origin{service: "unknown-service"}
+	var oldName string
+	for _, kv := range r.GetAttributes() {
+		switch v := valueString(kv.GetValue()); kv.GetKey() {
+		case "service.name":
+			if s := serviceSlug(v); s != "" {
+				o.service = s
+			}
+		case "service.version":
+			o.version = truncate(strings.TrimSpace(v), telemetry.MaxVersionLen)
+		case "deployment.environment.name":
+			o.environment = truncate(serviceSlug(v), 32)
+		case "deployment.environment": // the name before OpenTelemetry renamed it
+			oldName = truncate(serviceSlug(v), 32)
+		}
+	}
+	if o.environment == "" {
+		o.environment = oldName
+	}
+	return o
 }
 
 // serviceSlug turns any name into the lowercase form IncidentLens accepts
@@ -306,9 +364,34 @@ func valueString(v *common.AnyValue) string {
 	return ""
 }
 
+// nanos reads an OTLP timestamp. One beyond the year 2262 does not fit and
+// becomes that year, instead of wrapping around to 1677.
+func nanos(ns uint64) time.Time {
+	return time.Unix(0, int64(min(ns, math.MaxInt64))).UTC()
+}
+
+// truncate cuts s to at most n bytes, never inside a character.
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
 	return s[:n]
+}
+
+// shorten cuts the middle out of s, so that at most n bytes are left. Some
+// languages write the error at the top of a stack trace and others at the
+// bottom, so both ends are worth keeping.
+func shorten(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	half := max(n-40, 0) / 2 // 40 leaves room for the note in the middle
+	head, tail := truncate(s, half), s[len(s)-half:]
+	for tail != "" && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	return fmt.Sprintf("%s\n... %d bytes left out ...\n%s", head, len(s)-len(head)-len(tail), tail)
 }

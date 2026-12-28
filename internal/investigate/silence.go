@@ -114,6 +114,11 @@ func silenceReport(e *Evidence) Report {
 		r.ObservedImpact.EvidenceIDs = append(r.ObservedImpact.EvidenceIDs, ri.ID)
 	}
 
+	r.RecommendedChecks = append(r.RecommendedChecks, releaseChecks(e)...)
+	if g := topError(e, svc); g != nil {
+		r.ObservedImpact.Text += fmt.Sprintf(" The last errors it recorded include %q.", g.Name())
+		r.ObservedImpact.EvidenceIDs = append(r.ObservedImpact.EvidenceIDs, g.ExampleID)
+	}
 	var ids []string
 	for _, x := range s.Examples {
 		ids = append(ids, x.ID)

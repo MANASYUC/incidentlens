@@ -17,6 +17,7 @@ x-demo-env: &demo-env
   OTEL_EXPORTER_OTLP_ENDPOINT: http://api:4318
   OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer%20${INGEST_TOKEN:-dev-ingest-token}
   ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-dev-admin-token}
+  OTEL_RESOURCE_ATTRIBUTES: service.version=1.0.0,deployment.environment.name=production
   DEMO_DATABASE_URL: postgres://demo:demo@demo-db:5432/demo?sslmode=disable
 
 services:
@@ -92,6 +93,11 @@ services:
       AI_ENABLED: ${AI_ENABLED:-}
       AI_MODEL: ${AI_MODEL:-claude-opus-5-6}
       AI_EFFORT: ${AI_EFFORT:-medium}
+      # Where to say that an incident opened or ended (docs/runbook.md#alerts).
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_SECRET: ${ALERT_WEBHOOK_SECRET:-}
+      ALERT_ENVIRONMENTS: ${ALERT_ENVIRONMENTS:-}
+      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:5173}
     depends_on:
       migrate:
         condition: service_completed_successfully

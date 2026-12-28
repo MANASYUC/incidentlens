@@ -1,4 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expectAccessible } from './accessible'
+import { collectErrors } from './errors'
 
 // One vertical slice through the whole product, driven like a user would:
 // break the payment service, then prove the telemetry was stored, can be
@@ -31,6 +33,7 @@ type Incident = { incident_id: number; service: string; status: string }
 const minute = 60_000
 
 test('a payment outage is stored, explorable, and opens then resolves an incident', async ({ page, request }) => {
+  const errors = collectErrors(page)
   await test.step('baseline: demo traffic is flowing and payment is judged healthy', async () => {
     await post(request, '/v1/demo/reset')
     await expect
@@ -72,6 +75,7 @@ test('a payment outage is stored, explorable, and opens then resolves an inciden
     await expect(waterfall.getByText('payment').first()).toBeVisible()
     await expect(page.getByRole('heading', { name: /Logs in this trace/ })).toBeVisible()
     await expect(page.locator('.pill.level-error').first()).toBeVisible()
+    await expectAccessible(page)
   })
 
   await test.step('the red checkout → payment edge on the map opens a failing trace', async () => {
@@ -109,6 +113,10 @@ test('a payment outage is stored, explorable, and opens then resolves an inciden
     // records that exist, and its trace links open the cited span.
     const inv = page.getByRole('region', { name: 'Investigation' })
     await expect(inv.locator('.report-summary')).toContainText(/payment's errors most likely start inside payment itself/)
+    // The error that payment's own code recorded, with its stack trace.
+    await expect(inv.getByRole('heading', { name: 'What the code reported' })).toBeVisible()
+    await expect(inv.getByText('ProviderError').first()).toBeVisible()
+    await expectAccessible(page)
     const rep = await get<{ problems: unknown[]; report: { hypotheses: { evidence_ids: string[] }[] } }>(
       request, `/v1/incidents/${incidentId}/report`)
     expect(rep.problems).toEqual([])
@@ -141,6 +149,8 @@ test('a payment outage is stored, explorable, and opens then resolves an inciden
     await expect(page.locator('h1 .pill', { hasText: 'resolved' })).toBeVisible()
     await expect(page.getByRole('row').filter({ hasText: '3 consecutive healthy windows' })).toBeVisible()
   })
+
+  expect(errors, 'errors in the browser console').toEqual([])
 })
 
 async function reload(page: Page) {

@@ -112,7 +112,7 @@ func (w *Worker) ProcessOne(ctx context.Context) (processed bool, err error) {
 			return true, err
 		}
 		if ferr := w.q.Fail(context.WithoutCancel(ctx), j, err); ferr != nil {
-			return true, fmt.Errorf("%w (and recording failure: %v)", err, ferr)
+			return true, fmt.Errorf("%w (and recording failure: %w)", err, ferr)
 		}
 		return true, err
 	}

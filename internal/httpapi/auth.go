@@ -249,6 +249,11 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.session(s.auth.credentialRole(r)))
 }
 
+// SignInRequest is the body of POST /v1/session.
+type SignInRequest struct {
+	Token string `json:"token"` // the dashboard or the admin token
+}
+
 // handleSignIn exchanges a token for a session cookie. The cookie is
 // HttpOnly, so page scripts never hold a credential.
 func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
@@ -258,9 +263,7 @@ func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusTooManyRequests, "too_many_attempts", "too many failed sign-ins; wait a minute")
 		return
 	}
-	var req struct {
-		Token string `json:"token"`
-	}
+	var req SignInRequest
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
@@ -285,6 +288,7 @@ func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setSession(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+	//nolint:gosec // Secure is set whenever the browser came over HTTPS
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: value, Path: "/", MaxAge: maxAge,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.auth.https(r)})
 }

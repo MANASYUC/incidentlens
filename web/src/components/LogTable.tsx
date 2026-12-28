@@ -1,6 +1,8 @@
 import type { LogRow } from '../api/types'
 import { time } from '../format'
+import { errorName } from '../lib/trace'
 import { href } from '../router'
+import { StackTrace } from './Errors'
 
 // Attributes that only repeat a column of the table.
 const REPEATED = new Set(['service', 'service.name', 'level', 'severity', 'trace_id', 'span_id'])
@@ -28,6 +30,7 @@ export function LogTable({ logs, showTrace }: { logs: LogRow[]; showTrace?: bool
               <td><span className={`pill level-${l.level}`}>{l.level}</span></td>
               <td className="wide">
                 {l.message}
+                {l.exception && l.exception.message !== l.message && <span className="exception">{errorName(l.exception)}</span>}
                 {extra.length > 0 && (
                   <span className="attrs">
                     {extra.map(([k, v]) => (
@@ -35,6 +38,7 @@ export function LogTable({ logs, showTrace }: { logs: LogRow[]; showTrace?: bool
                     ))}
                   </span>
                 )}
+                {l.exception?.stacktrace && <StackTrace text={l.exception.stacktrace} />}
               </td>
               {showTrace && (
                 <td>{l.trace_id && <a className="mono" href={href(`traces/${l.trace_id}`, { span: l.span_id ?? undefined })}>{l.trace_id.slice(0, 8)}</a>}</td>

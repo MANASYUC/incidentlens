@@ -26,7 +26,7 @@ umask 077 # only you can read the file
   echo "# Written by deploy/setup.sh. Keep it private and never commit it."
   echo "VERSION=$(git describe --tags --always 2>/dev/null || echo latest)"
   if [ -n "$domain" ]; then
-    printf 'SITE_ADDRESS=%s\nBIND_ADDRESS=0.0.0.0\nHTTP_PORT=80\nHTTPS_PORT=443\n' "$domain"
+    printf 'SITE_ADDRESS=%s\nBIND_ADDRESS=0.0.0.0\nHTTP_PORT=80\nHTTPS_PORT=443\nDASHBOARD_URL=https://%s\n' "$domain" "$domain"
   else
     printf 'SITE_ADDRESS=http://localhost\nBIND_ADDRESS=127.0.0.1\nHTTP_PORT=8088\nHTTPS_PORT=8443\n'
   fi
@@ -44,6 +44,9 @@ umask 077 # only you can read the file
   echo
   echo "# Optional: turns on AI investigation. https://platform.claude.com/"
   echo "ANTHROPIC_API_KEY="
+  echo
+  echo "# Optional: tells Slack, Discord or another web address about incidents. See docs/runbook.md#alerts"
+  echo "ALERT_WEBHOOK_URL="
   if [ -n "$demo" ]; then
     printf '\n# The demo shop.\nCOMPOSE_PROFILES=demo\nDEMO_CHECKOUT_URL=http://checkout:8083\nDEMO_ADMIN_TOKEN=%s\n' "$(secret)"
   fi

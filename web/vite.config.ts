@@ -19,7 +19,7 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/api/, ''),
         configure: (proxy) => {
           proxy.on('proxyReq', (req, incoming) => {
-            if (demoToken && /^(\/api)?\/v1\/(demo\/|incidents\/\d+\/(investigations|close))/.test(incoming.url ?? '') && !req.getHeader('authorization')) {
+            if (demoToken && /^(\/api)?\/v1\/(demo\/|alerts\/test$|incidents\/\d+\/(investigations|close))/.test(incoming.url ?? '') && !req.getHeader('authorization')) {
               req.setHeader('Authorization', `Bearer ${demoToken}`)
             }
           })

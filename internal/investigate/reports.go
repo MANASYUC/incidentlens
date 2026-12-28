@@ -100,7 +100,7 @@ func (r *Reports) save(ctx context.Context, id int64) error {
 // Saved returns an incident's saved report, or nil if there is none.
 func (r *Reports) Saved(ctx context.Context, id int64) (*SavedReport, error) {
 	var report, evidence []byte
-	s := &SavedReport{Evidence: &Evidence{}}
+	s := &SavedReport{Evidence: newEvidence()}
 	err := r.Pool.QueryRow(ctx, `SELECT report, evidence, saved_at FROM incident_reports WHERE incident_id = $1`, id).
 		Scan(&report, &evidence, &s.SavedAt)
 	if errors.Is(err, pgx.ErrNoRows) {

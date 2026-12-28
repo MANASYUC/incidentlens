@@ -41,7 +41,7 @@ describe('chart rows', () => {
 
 const svc = (name: string, health: ServiceSummary['health'], over: Partial<ServiceSummary> = {}): ServiceSummary => ({
   name, health, health_reason: null, first_seen_at: '', last_span_at: null, requests: 1, errors: 0, error_rate: 0, rps: 1, p95_ms: 1,
-  instrumented: true, active_incident_id: null, max_p95_ms: 500, ...over,
+  instrumented: true, active_incident_id: null, max_p95_ms: 500, environment: '', version: null, version_since: null, ...over,
 })
 const inc = (service: string, over: Partial<Incident> = {}) => ({ service, kind: 'health', status: 'open', ...over }) as Incident
 

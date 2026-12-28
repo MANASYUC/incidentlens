@@ -42,6 +42,14 @@ type Config struct {
 	MaxErrorRate    float64
 	MaxP95Ms        float64
 	MaxP95ByService map[string]float64
+	// AlertWebhookURL is where to say that an incident opened or ended: a
+	// comma-separated list of Slack, Discord or other addresses. The addresses
+	// and AlertWebhookSecret, which signs messages, are secrets.
+	AlertWebhookURL, AlertWebhookSecret string
+	// AlertEnvironments limits alerts to these environments. Empty means all.
+	AlertEnvironments []string
+	// DashboardURL is where people open the dashboard, for links in alerts.
+	DashboardURL string
 	// Production makes ValidateAPI refuse to start with unsafe settings.
 	Production bool
 	// DashboardToken protects every read. Empty leaves reads open.
@@ -96,8 +104,16 @@ func Load() (Config, error) {
 		AIModel:           getenv("AI_MODEL", "claude-opus-5-6"),
 		AIEffort:          getenv("AI_EFFORT", "medium"),
 		AIDailyLimit:      50,
+
+		AlertWebhookURL:    os.Getenv("ALERT_WEBHOOK_URL"),
+		AlertWebhookSecret: os.Getenv("ALERT_WEBHOOK_SECRET"),
+		AlertEnvironments:  environments("ALERT_ENVIRONMENTS"),
+		DashboardURL:       os.Getenv("DASHBOARD_URL"),
 	}
 	var err error
+	if u := cfg.DashboardURL; u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+		return Config{}, fmt.Errorf("DASHBOARD_URL must begin with https:// or http://, got %q", u)
+	}
 	if cfg.ShutdownTimeout, err = duration("SHUTDOWN_TIMEOUT", cfg.ShutdownTimeout); err != nil {
 		return Config{}, err
 	}
@@ -225,6 +241,21 @@ func limits(key string) (map[string]float64, error) {
 		out[name] = n
 	}
 	return out, nil
+}
+
+// environments parses "production,staging".
+func environments(key string) []string {
+	var out []string
+	for name := range strings.SplitSeq(os.Getenv(key), ",") {
+		switch name = strings.ToLower(strings.TrimSpace(name)); name {
+		case "":
+		case "prod":
+			out = append(out, "production")
+		default:
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func integer(key string, fallback, lo, hi int) (int, error) {

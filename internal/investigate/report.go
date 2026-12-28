@@ -57,6 +57,7 @@ func Deterministic(e *Evidence) Report {
 	for _, ri := range e.Related {
 		related[ri.Service] = ri
 	}
+	r.RecommendedChecks = append(r.RecommendedChecks, releaseChecks(e)...)
 	for _, cs := range e.Causes {
 		if cs.Share < 0.1 || len(r.Hypotheses) == 4 {
 			continue
@@ -73,21 +74,24 @@ func Deterministic(e *Evidence) Report {
 				h.Description += fmt.Sprintf(" %s has its own incident #%d over the same period.", cs.Dependency, ri.IncidentID)
 				h.EvidenceIDs = append(h.EvidenceIDs, ri.ID)
 			}
-			if lg := topLog(e); lg != nil && len(r.Hypotheses) == 0 {
+			explain(e, &h, cs.Dependency)
+			if lg := topLog(e); lg != nil && len(r.Hypotheses) == 0 && topError(e, cs.Dependency) == nil {
 				h.Description += fmt.Sprintf(" %s's most frequent %s log was %q (%d times).", svc, strings.ToLower(lg.Level), lg.Message, lg.Count)
 				h.EvidenceIDs = append(h.EvidenceIDs, lg.ExampleID)
 			}
-			r.RecommendedChecks = append(r.RecommendedChecks, dependencyCheck(cs, related))
+			r.RecommendedChecks = append(r.RecommendedChecks, dependencyCheck(e, cs, related))
 		default:
 			h.Description = fmt.Sprintf("%s's %s in its own work: %d of %d requests that %s (%s) did so without a failing or slow downstream call.",
 				svc, kindNoun(cs.Kind)+" "+starts(cs.Kind), cs.Count, total, what, pct)
-			if lg := topLog(e); lg != nil {
+			explain(e, &h, svc)
+			if lg := topLog(e); lg != nil && topError(e, svc) == nil {
 				h.Description += fmt.Sprintf(" Its most frequent %s log was %q (%d times).", strings.ToLower(lg.Level), lg.Message, lg.Count)
 				h.EvidenceIDs = append(h.EvidenceIDs, lg.ExampleID)
 			}
 			r.RecommendedChecks = append(r.RecommendedChecks, selfCheck(e, cs))
 		}
 		h.Reasoning = reasoning(e, cs, h.Confidence)
+		h.EvidenceIDs = dedupe(h.EvidenceIDs)
 		r.Hypotheses = append(r.Hypotheses, h)
 	}
 	for _, ri := range e.Related {
@@ -111,7 +115,7 @@ func impact(e *Evidence) Statement {
 	svc := e.Incident.Service
 	var parts []string
 	ids := []string{} // never null in JSON, even with no telemetry left
-	if peak := peakWindow(e, func(w MetricWindow) float64 { return w.ErrorRate }); peak != nil && hasProblem(e, "errors") {
+	if peak := peakWindow(e, func(w EvidenceWindow) float64 { return w.ErrorRate }); peak != nil && hasProblem(e, "errors") {
 		s := fmt.Sprintf("error rate peaked at %s", incidents.Percent(peak.ErrorRate))
 		if e.Baseline.ErrorRate != nil {
 			s += fmt.Sprintf(" against a baseline of %s", incidents.Percent(*e.Baseline.ErrorRate))
@@ -119,7 +123,7 @@ func impact(e *Evidence) Statement {
 		parts = append(parts, s)
 		ids = append(ids, peak.ID)
 	}
-	if peak := peakWindow(e, func(w MetricWindow) float64 { return deref(w.P95Ms) }); peak != nil && hasProblem(e, "latency") {
+	if peak := peakWindow(e, func(w EvidenceWindow) float64 { return deref(w.P95Ms) }); peak != nil && hasProblem(e, "latency") {
 		s := fmt.Sprintf("p95 latency peaked at %s", ms(deref(peak.P95Ms)))
 		if e.Baseline.P95Ms != nil {
 			s += fmt.Sprintf(" against a baseline of %s", ms(*e.Baseline.P95Ms))
@@ -159,15 +163,26 @@ func summary(e *Evidence, r Report) string {
 	}
 	h := r.Hypotheses[0]
 	cs := causeFor(e, h)
-	switch {
-	case cs != nil && cs.Where == "dependency":
-		return fmt.Sprintf("%s's %s most likely %s from %s (%s confidence): %s of its %s requests %s in calls to it.",
+	if cs == nil {
+		return h.Description
+	}
+	blamed, text := svc, ""
+	if cs.Where == "dependency" {
+		blamed = cs.Dependency
+		text = fmt.Sprintf("%s's %s most likely %s from %s (%s confidence): %s of its %s requests %s in calls to it.",
 			svc, kindNoun(cs.Kind), comes(cs.Kind), cs.Dependency, h.Confidence, incidents.Percent(cs.Share), adjective(cs.Kind), failVerb(cs.Kind))
-	case cs != nil:
-		return fmt.Sprintf("%s's %s most likely %s inside %s itself (%s confidence): %s of its %s requests had no failing or slow downstream call.",
+	} else {
+		text = fmt.Sprintf("%s's %s most likely %s inside %s itself (%s confidence): %s of its %s requests had no failing or slow downstream call.",
 			svc, kindNoun(cs.Kind), starts(cs.Kind), svc, h.Confidence, incidents.Percent(cs.Share), adjective(cs.Kind))
 	}
-	return h.Description
+	if rel := releaseOf(e, blamed); rel != nil {
+		subject := "It"
+		if blamed != svc {
+			subject = blamed
+		}
+		text += fmt.Sprintf(" %s began to run version %s, %s.", subject, rel.Version, rel.when())
+	}
+	return text
 }
 
 // maxBrokenShare is how many of the requests blamed on a service itself may
@@ -212,23 +227,38 @@ func reasoning(e *Evidence, cs Cause, c string) string {
 	return s
 }
 
-func dependencyCheck(cs Cause, related map[string]RelatedIncident) string {
+func dependencyCheck(e *Evidence, cs Cause, related map[string]RelatedIncident) string {
 	if ri, ok := related[cs.Dependency]; ok {
 		return fmt.Sprintf("Open incident #%d on %s and investigate it first; fixing it should clear this one.", ri.IncidentID, cs.Dependency)
 	}
 	if !cs.Instrumented {
 		return fmt.Sprintf("Check %s directly (%s): look at query duration, locks and connection usage, which IncidentLens cannot see.", cs.Dependency, cs.Operation)
 	}
+	if g := topError(e, cs.Dependency); g != nil {
+		return stackCheck(g)
+	}
 	return fmt.Sprintf("Check %s's health and recent changes; the %s calls to it are where requests %s.", cs.Dependency, cs.Operation, failVerb(cs.Kind))
+}
+
+func stackCheck(g *ErrorGroup) string {
+	return fmt.Sprintf("Read the stack trace of %q in %s, and check the code it points to.", g.Name(), g.Service)
 }
 
 func selfCheck(e *Evidence, cs Cause) string {
 	svc := e.Incident.Service
-	if lg := topLog(e); lg != nil {
-		return fmt.Sprintf("Read %s's %s logs around the incident, starting with %q, and check recent deploys or configuration changes to %s.",
-			svc, strings.ToLower(lg.Level), lg.Message, svc)
+	if g := topError(e, svc); g != nil {
+		return stackCheck(g)
 	}
-	return fmt.Sprintf("Profile %s's %s handler and check recent deploys or configuration changes to %s.", svc, cs.Operation, svc)
+	// A release would have been seen, had there been one.
+	changes := "recent configuration changes"
+	if e.Version == "" {
+		changes = "recent deploys or configuration changes"
+	}
+	if lg := topLog(e); lg != nil {
+		return fmt.Sprintf("Read %s's %s logs around the incident, starting with %q, and check %s to %s.",
+			svc, strings.ToLower(lg.Level), lg.Message, changes, svc)
+	}
+	return fmt.Sprintf("Profile %s's %s handler and check %s to %s.", svc, cs.Operation, changes, svc)
 }
 
 func causeIDs(cs Cause) []string {
@@ -269,8 +299,8 @@ func topLog(e *Evidence) *LogGroup {
 	return nil
 }
 
-func peakWindow(e *Evidence, f func(MetricWindow) float64) *MetricWindow {
-	var best *MetricWindow
+func peakWindow(e *Evidence, f func(EvidenceWindow) float64) *EvidenceWindow {
+	var best *EvidenceWindow
 	for i := range e.Windows {
 		if best == nil || f(e.Windows[i]) > f(*best) {
 			best = &e.Windows[i]

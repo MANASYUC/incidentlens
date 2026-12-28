@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ApiError, apiGet, apiSend } from '../api/client'
 import { useSession } from '../api/session'
-import type { IncidentDetail as Detail, IncidentEvent, MetricWindow } from '../api/types'
+import type { IncidentDetail as Detail, IncidentEvent, MetricWindow, Version } from '../api/types'
 import { usePoll } from '../api/usePoll'
+import { IncidentAlerts } from '../components/Alerts'
 import { StatusPill } from '../components/Health'
 import { Investigation } from '../components/Investigation'
 import { ServiceHistory } from '../components/ServiceHistory'
@@ -38,7 +39,9 @@ export function IncidentDetail({ id }: { id: string }) {
 
       <Investigation id={d.incident_id} active={d.status !== 'resolved'} />
       <History d={d} />
-      <Timeline events={d.events} />
+      <Timeline events={d.events}>
+        <IncidentAlerts id={d.incident_id} active={d.status !== 'resolved'} />
+      </Timeline>
       <Related d={d} />
       <Samples d={d} />
     </>
@@ -95,6 +98,7 @@ function History({ d }: { d: Detail }) {
     [d.service, d.first_window, d.resolved_at],
     d.resolved_at ? 0 : 10000,
   )
+  const versions = usePoll((signal) => apiGet<{ versions: Version[] }>(`/v1/services/${encodeURIComponent(d.service)}/versions`, undefined, signal), [d.service], 0)
   const quiet = Date.parse(d.last_window) + WINDOW_MS
   // Unhealthy windows, or for a silent service the stretch without any.
   const shade = (windows: MetricWindow[]) => d.kind === 'silence'
@@ -113,7 +117,7 @@ function History({ d }: { d: Detail }) {
           ) : (
             <ServiceHistory service={d.service} windows={x.windows} from={Date.parse(range.from)} to={Date.parse(range.to)}
               limits={{ errorRate: d.rules.max_error_rate, p95: d.rules.max_p95_ms }}
-              shade={shade(x.windows)} />
+              versions={versions.data?.versions} shade={shade(x.windows)} />
           )
         }
       </Loadable>
@@ -125,7 +129,7 @@ const EVENT: Record<IncidentEvent['kind'], string> = {
   opened: 'bad', unhealthy: 'bad', silent: 'bad', reopened: 'bad', recovering: 'warn', resolved: 'ok', closed: 'muted',
 }
 
-function Timeline({ events }: { events: IncidentEvent[] }) {
+function Timeline({ events, children }: { events: IncidentEvent[]; children: ReactNode }) {
   const [all, setAll] = useState(false)
   const rows = all ? events.map((event) => ({ event })) : brief(events)
   return (
@@ -156,6 +160,7 @@ function Timeline({ events }: { events: IncidentEvent[] }) {
           )}
         </tbody>
       </table>
+      {children}
     </section>
   )
 }

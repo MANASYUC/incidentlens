@@ -4,7 +4,7 @@
 # from a service called "smoke-test".
 #
 #   deploy/smoke.sh              # health, access control, telemetry in and out (seconds)
-#   deploy/smoke.sh --incident   # also break the demo shop and read the report (about 3 minutes)
+#   deploy/smoke.sh --incident   # also break the demo shop, read the report and see the alert go out (about 3 minutes)
 set -eu
 cd "$(dirname "$0")"
 [ -f .env ] || { echo "deploy/.env is missing; run deploy/setup.sh" >&2; exit 1; }
@@ -40,6 +40,9 @@ check "telemetry is accepted"             200 "$(code -K "$tmp/auth" -X POST -H 
 bearer "$DASHBOARD_TOKEN"
 i=0; until [ "$(code -K "$tmp/auth" "$URL/api/v1/traces/$trace")" = 200 ] || [ $i -ge 20 ]; do i=$((i+1)); sleep 0.5; done
 check "the trace can be read back"        200 "$(code -K "$tmp/auth" "$URL/api/v1/traces/$trace")"
+check "the API describes itself"          200 "$(code -K "$tmp/auth" "$URL/api/v1/openapi.json")"
+check "its own metrics can be read"       200 "$(code -K "$tmp/auth" "$URL/api/metrics")"
+grep -q '^incidentlens_database_up 1$' "$tmp/body" || { echo "FAIL  the metrics do not say that the database is up"; cat "$tmp/body"; exit 1; }
 check "a viewer cannot start actions"     403 "$(code -K "$tmp/auth" -X POST "$URL/api/v1/incidents/1/investigations")"
 if [ -z "${DEMO_CHECKOUT_URL:-}" ]; then
   check "demo controls do not exist"      404 "$(code -K "$tmp/auth" "$URL/api/v1/demo/status")"
@@ -62,6 +65,14 @@ if [ "${1:-}" = --incident ]; then
   check "its report can be read"          200 "$(code -K "$tmp/auth" "$URL/api/v1/incidents/$id/report")"
   grep -q 'inside payment itself' "$tmp/body" || { echo "FAIL  the report does not place the fault in payment"; cat "$tmp/body"; exit 1; }
   echo "ok    the report places the fault inside payment"
+  if [ -n "${ALERT_WEBHOOK_URL:-}" ]; then
+    sent='"kind":"opened","incident_id":'$id',"state":"sent"'; i=0
+    until code -K "$tmp/auth" "$URL/api/v1/alerts?incident_id=$id" >/dev/null && grep -q "$sent" "$tmp/body"; do
+      i=$((i+1)); [ $i -lt 20 ] || { echo "FAIL  the alert was not delivered"; cat "$tmp/body"; exit 1; }
+      sleep 1
+    done
+    echo "ok    the alert about it was delivered"
+  fi
   check "the demo is reset"               200 "$(code -K "$tmp/auth" -X POST "$URL/api/v1/demo/reset")"
 fi
 echo "All checks passed."

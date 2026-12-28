@@ -3,6 +3,7 @@ package scenarios
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -49,12 +50,12 @@ func TestCatalogIsAllowlist(t *testing.T) {
 	for _, s := range Catalog() {
 		got = append(got, s.Name)
 	}
-	want := `["inventory_slowdown","payment_db_slowdown","payment_outage","traffic_burst"]`
+	want := `["bad_release","inventory_slowdown","payment_db_slowdown","payment_outage","traffic_burst"]`
 	if jsonString(got) != want {
 		t.Fatalf("catalog = %v, want %s", got, want)
 	}
 	c := &Controller{}
-	if _, err := c.Start(context.Background(), "drop_database", 0); err != ErrUnknown {
+	if _, err := c.Start(context.Background(), "drop_database", 0); !errors.Is(err, ErrUnknown) {
 		t.Fatalf("unknown scenario err = %v", err)
 	}
 	if _, err := c.Start(context.Background(), "payment_outage", time.Hour); err == nil {

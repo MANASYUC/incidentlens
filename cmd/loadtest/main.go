@@ -89,7 +89,7 @@ func main() {
 	r.Label = *label
 	line, _ := json.Marshal(r)
 	if *out != "" {
-		f, err := os.OpenFile(*out, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		f, err := os.OpenFile(*out, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644) //nolint:gosec // a results file that is committed
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -232,7 +232,7 @@ func run(ctx context.Context, t target, rate float64, duration, warmup time.Dura
 }
 
 func post(c *http.Client, url, token string, body []byte) int {
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return 0
 	}

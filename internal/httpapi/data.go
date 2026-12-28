@@ -86,6 +86,14 @@ func (s *Server) handleIngestionStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
+// ServicesResponse is GET /v1/services.
+type ServicesResponse struct {
+	From     time.Time                `json:"from"`
+	To       time.Time                `json:"to"`
+	Services []storage.ServiceSummary `json:"services"`
+	Rules    RulesResponse            `json:"rules"`
+}
+
 func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 	from, to, ok := timeRange(w, r)
 	if !ok {
@@ -99,7 +107,35 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 	for i := range out {
 		out[i].MaxP95Ms = s.rules(out[i].Name).MaxP95Ms
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"from": from, "to": to, "services": out, "rules": s.rules("")})
+	writeJSON(w, http.StatusOK, ServicesResponse{from, to, out, s.rules("")})
+}
+
+// VersionsResponse is GET /v1/services/{service}/versions.
+type VersionsResponse struct {
+	Service  string            `json:"service"`
+	Versions []storage.Version `json:"versions"`
+}
+
+func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
+	svc := r.PathValue("service")
+	if !telemetry.ValidServiceKey(svc) {
+		WriteError(w, http.StatusBadRequest, "invalid_request", "invalid service name")
+		return
+	}
+	out, err := s.deps.Store.Versions(r.Context(), svc)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, VersionsResponse{svc, out})
+}
+
+// GraphResponse is GET /v1/services/graph.
+type GraphResponse struct {
+	From  time.Time      `json:"from"`
+	To    time.Time      `json:"to"`
+	Nodes []string       `json:"nodes"`
+	Edges []storage.Edge `json:"edges"`
 }
 
 func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
@@ -122,16 +158,24 @@ func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"from": from, "to": to, "nodes": nodes, "edges": edges})
+	writeJSON(w, http.StatusOK, GraphResponse{from, to, nodes, edges})
 }
 
-func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
+// WindowsResponse is GET /v1/metrics.
+type WindowsResponse struct {
+	From          time.Time              `json:"from"`
+	To            time.Time              `json:"to"`
+	WindowSeconds float64                `json:"window_seconds"`
+	Windows       []storage.MetricWindow `json:"windows"`
+}
+
+func (s *Server) handleWindows(w http.ResponseWriter, r *http.Request) {
 	from, to, ok := timeRange(w, r)
 	if !ok {
 		return
 	}
 	svc := r.URL.Query().Get("service")
-	if svc != "" && !nameRe.MatchString(svc) {
+	if svc != "" && !telemetry.ValidServiceKey(svc) {
 		WriteError(w, http.StatusBadRequest, "invalid_request", "invalid service name")
 		return
 	}
@@ -140,7 +184,14 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"from": from, "to": to, "window_seconds": storage.WindowSize.Seconds(), "windows": out})
+	writeJSON(w, http.StatusOK, WindowsResponse{from, to, storage.WindowSize.Seconds(), out})
+}
+
+// TracesResponse is GET /v1/traces. NextCursor asks for the next page, and
+// is null on the last one.
+type TracesResponse struct {
+	Traces     []storage.TraceSummary `json:"traces"`
+	NextCursor *string                `json:"next_cursor"`
 }
 
 func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +201,7 @@ func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	f := storage.TraceFilter{From: from, To: to, Service: q.Get("service"), ErrorsOnly: q.Get("status") == "error"}
-	if f.Service != "" && !nameRe.MatchString(f.Service) {
+	if f.Service != "" && !telemetry.ValidServiceKey(f.Service) {
 		WriteError(w, http.StatusBadRequest, "invalid_request", "invalid service name")
 		return
 	}
@@ -173,15 +224,14 @@ func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	resp := map[string]any{"traces": out, "next_cursor": nil}
+	resp := TracesResponse{Traces: out}
 	if len(out) == f.Limit {
-		resp["next_cursor"] = encodeCursor(out[len(out)-1].StartTime, out[len(out)-1].TraceID)
+		resp.NextCursor = encodeCursor(out[len(out)-1].StartTime, out[len(out)-1].TraceID)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
 var traceIDRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
-var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 
 func (s *Server) handleTrace(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("traceID")
@@ -201,6 +251,12 @@ func (s *Server) handleTrace(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, t)
 }
 
+// LogsResponse is GET /v1/logs.
+type LogsResponse struct {
+	Logs       []storage.LogRow `json:"logs"`
+	NextCursor *string          `json:"next_cursor"`
+}
+
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	from, to, ok := timeRange(w, r)
 	if !ok {
@@ -210,7 +266,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	f := storage.LogFilter{From: from, To: to, Service: q.Get("service"), Level: q.Get("level"),
 		TraceID: q.Get("trace_id"), Query: q.Get("q")}
 	switch {
-	case f.Service != "" && !nameRe.MatchString(f.Service):
+	case f.Service != "" && !telemetry.ValidServiceKey(f.Service):
 		WriteError(w, http.StatusBadRequest, "invalid_request", "invalid service name")
 		return
 	case f.Level != "" && f.Level != "debug" && f.Level != "info" && f.Level != "warn" && f.Level != "error":
@@ -234,9 +290,9 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	resp := map[string]any{"logs": out, "next_cursor": nil}
+	resp := LogsResponse{Logs: out}
 	if len(out) == f.Limit {
-		resp["next_cursor"] = encodeCursor(out[len(out)-1].RecordedAt, out[len(out)-1].EventID)
+		resp.NextCursor = encodeCursor(out[len(out)-1].RecordedAt, out[len(out)-1].EventID)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -303,8 +359,9 @@ func limit(w http.ResponseWriter, r *http.Request) (int, bool) {
 }
 
 // encodeCursor makes an opaque next_cursor from the last row of a page.
-func encodeCursor(t time.Time, id string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(t.UTC().Format(time.RFC3339Nano) + "|" + id))
+func encodeCursor(t time.Time, id string) *string {
+	c := base64.RawURLEncoding.EncodeToString([]byte(t.UTC().Format(time.RFC3339Nano) + "|" + id))
+	return &c
 }
 
 func cursor(w http.ResponseWriter, r *http.Request) (*storage.Cursor, bool) {

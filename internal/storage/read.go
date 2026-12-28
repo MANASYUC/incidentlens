@@ -4,11 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/MANASYUC/incidentlens/internal/telemetry"
 )
 
 // ServiceSummary is one row of GET /v1/services.
 type ServiceSummary struct {
-	Name         string     `json:"name"`
+	Name string `json:"name"`
+	// Environment is where the service runs, or "" for production.
+	Environment  string     `json:"environment"`
 	FirstSeenAt  time.Time  `json:"first_seen_at"`
 	LastSpanAt   *time.Time `json:"last_span_at"`
 	Requests     int        `json:"requests"`
@@ -24,6 +30,10 @@ type ServiceSummary struct {
 	// no_data, or unknown before the detector has judged the service.
 	Health       string  `json:"health"`
 	HealthReason *string `json:"health_reason"`
+	// Version is the newest version seen, and VersionSince when it began to
+	// run. Null for a service that does not say.
+	Version      *string    `json:"version"`
+	VersionSince *time.Time `json:"version_since"`
 	// ActiveIncidentID is the service's open or recovering incident, if any.
 	ActiveIncidentID *int64 `json:"active_incident_id"`
 }
@@ -47,15 +57,22 @@ func (s *Store) Services(ctx context.Context, from, to time.Time) ([]ServiceSumm
 		       coalesce((SELECT h.state FROM service_health h WHERE h.service_id = sv.service_id), 'unknown'),
 		       (SELECT h.reason FROM service_health h WHERE h.service_id = sv.service_id),
 		       (SELECT i.incident_id FROM incidents i WHERE i.service_id = sv.service_id AND i.status <> 'resolved'
-		        ORDER BY i.opened_at DESC LIMIT 1)
+		        ORDER BY i.opened_at DESC LIMIT 1),
+		       ver.version, ver.since
 		FROM services sv
+		LEFT JOIN LATERAL (
+		    -- While a release rolls out two versions run, and the newer one is
+		    -- shown. One that is no longer seen was taken back.
+		    SELECT version, since FROM service_versions WHERE service_id = sv.service_id
+		    ORDER BY last_seen > max(last_seen) OVER () - interval '2 minutes' DESC, since DESC, version LIMIT 1
+		) ver ON true
 		LEFT JOIN spans sp ON sp.service_id = sv.service_id AND sp.kind = 'server'
 		                  AND sp.start_time >= $1 AND sp.start_time < $2
 		WHERE EXISTS (SELECT 1 FROM spans x WHERE x.service_id = sv.service_id)
 		   OR sv.name IN (SELECT x.peer_service FROM spans x WHERE x.kind = 'client' AND x.peer_service IS NOT NULL
 		                  AND x.start_time >= $1 AND x.start_time < $2)
 		   OR EXISTS (SELECT 1 FROM incidents i WHERE i.service_id = sv.service_id AND i.status <> 'resolved')
-		GROUP BY sv.service_id
+		GROUP BY sv.service_id, ver.version, ver.since
 		ORDER BY sv.name`, from, to)
 	if err != nil {
 		return nil, err
@@ -65,9 +82,11 @@ func (s *Store) Services(ctx context.Context, from, to time.Time) ([]ServiceSumm
 	out := []ServiceSummary{}
 	for rows.Next() {
 		var r ServiceSummary
-		if err := rows.Scan(&r.Name, &r.FirstSeenAt, &r.LastSpanAt, &r.Requests, &r.Errors, &r.P95Ms, &r.Instrumented, &r.Health, &r.HealthReason, &r.ActiveIncidentID); err != nil {
+		if err := rows.Scan(&r.Name, &r.FirstSeenAt, &r.LastSpanAt, &r.Requests, &r.Errors, &r.P95Ms, &r.Instrumented, &r.Health, &r.HealthReason, &r.ActiveIncidentID,
+			&r.Version, &r.VersionSince); err != nil {
 			return nil, err
 		}
+		_, r.Environment = telemetry.SplitServiceKey(r.Name)
 		if r.Requests > 0 {
 			er := float64(r.Errors) / float64(r.Requests)
 			r.ErrorRate = &er
@@ -355,6 +374,9 @@ type SpanRow struct {
 	HTTPStatus   *int              `json:"http_status"`
 	PeerService  *string           `json:"peer_service"`
 	Attributes   map[string]string `json:"attributes,omitempty"`
+	Version      *string           `json:"version"`
+	// StatusMessage is the author's own words for why the span failed.
+	StatusMessage *string `json:"status_message"`
 }
 
 // SpanEvidenceID is a stable ID for a span, used in AI evidence.
@@ -371,6 +393,25 @@ type LogRow struct {
 	TraceID    *string           `json:"trace_id"`
 	SpanID     *string           `json:"span_id"`
 	Attributes map[string]string `json:"attributes,omitempty"`
+	// Exception is the error this log reported, or null.
+	Exception *ExceptionInfo `json:"exception"`
+}
+
+// ExceptionInfo is what the code said about an error.
+type ExceptionInfo struct {
+	Type       string `json:"type"`
+	Message    string `json:"message"`
+	Stacktrace string `json:"stacktrace"`
+}
+
+// ExceptionRow is one error recorded in a trace.
+type ExceptionRow struct {
+	// ID is the evidence ID of the span or log that carried it.
+	ID         string    `json:"id"`
+	RecordedAt time.Time `json:"recorded_at"`
+	Service    string    `json:"service"`
+	SpanID     *string   `json:"span_id"`
+	ExceptionInfo
 }
 
 // LogEvidenceID is a stable ID for a log, used in AI evidence.
@@ -381,18 +422,22 @@ type Trace struct {
 	TraceID string    `json:"trace_id"`
 	Spans   []SpanRow `json:"spans"`
 	Logs    []LogRow  `json:"logs"`
+	// Exceptions are the errors recorded by the trace's spans and logs.
+	Exceptions []ExceptionRow `json:"exceptions"`
 	// MissingParents lists parent span IDs referenced but never received.
 	MissingParents []string `json:"missing_parents"`
 }
 
 const spanCols = `sp.trace_id, sp.span_id, sp.parent_span_id, sv.name, sp.operation, sp.kind,
-	sp.start_time, sp.end_time, sp.duration_ms, sp.status, sp.http_status, sp.peer_service, sp.attributes`
+	sp.start_time, sp.end_time, sp.duration_ms, sp.status, sp.http_status, sp.peer_service, sp.attributes,
+	sp.version, sp.status_message`
 
 func scanSpan(row interface{ Scan(...any) error }) (SpanRow, error) {
 	var r SpanRow
 	var attrs []byte
 	err := row.Scan(&r.TraceID, &r.SpanID, &r.ParentSpanID, &r.Service, &r.Operation, &r.Kind,
-		&r.StartTime, &r.EndTime, &r.DurationMs, &r.Status, &r.HTTPStatus, &r.PeerService, &attrs)
+		&r.StartTime, &r.EndTime, &r.DurationMs, &r.Status, &r.HTTPStatus, &r.PeerService, &attrs,
+		&r.Version, &r.StatusMessage)
 	if err == nil && len(attrs) > 0 {
 		_ = json.Unmarshal(attrs, &r.Attributes)
 	}
@@ -400,12 +445,20 @@ func scanSpan(row interface{ Scan(...any) error }) (SpanRow, error) {
 	return r, err
 }
 
-const logCols = `l.event_id, l.recorded_at, sv.name, l.level, l.message, l.trace_id, l.span_id, l.attributes`
+const logCols = `l.event_id, l.recorded_at, sv.name, l.level, l.message, l.trace_id, l.span_id, l.attributes,
+	x.type, x.message, x.stacktrace`
+
+// logExceptions joins the error that a log reported, if any.
+const logExceptions = ` LEFT JOIN exceptions x ON x.source_id = 'log:' || l.event_id AND x.seq = 0 `
 
 func scanLog(row interface{ Scan(...any) error }) (LogRow, error) {
 	var r LogRow
 	var attrs []byte
-	err := row.Scan(&r.EventID, &r.RecordedAt, &r.Service, &r.Level, &r.Message, &r.TraceID, &r.SpanID, &attrs)
+	var typ, msg, stack *string
+	err := row.Scan(&r.EventID, &r.RecordedAt, &r.Service, &r.Level, &r.Message, &r.TraceID, &r.SpanID, &attrs, &typ, &msg, &stack)
+	if typ != nil && msg != nil && stack != nil {
+		r.Exception = &ExceptionInfo{Type: *typ, Message: *msg, Stacktrace: *stack}
+	}
 	if err == nil && len(attrs) > 0 {
 		_ = json.Unmarshal(attrs, &r.Attributes)
 	}
@@ -421,7 +474,7 @@ func (s *Store) TraceByID(ctx context.Context, traceID string) (*Trace, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Trace{TraceID: traceID, Spans: []SpanRow{}, Logs: []LogRow{}, MissingParents: []string{}}
+	t := &Trace{TraceID: traceID, Spans: []SpanRow{}, Logs: []LogRow{}, Exceptions: []ExceptionRow{}, MissingParents: []string{}}
 	have := map[string]bool{}
 	for rows.Next() {
 		r, err := scanSpan(rows)
@@ -444,8 +497,49 @@ func (s *Store) TraceByID(ctx context.Context, traceID string) (*Trace, error) {
 			t.MissingParents = append(t.MissingParents, *sp.ParentSpanID)
 		}
 	}
+	if t.Exceptions, err = s.traceExceptions(ctx, traceID); err != nil {
+		return nil, err
+	}
 	t.Logs, err = s.Logs(ctx, LogFilter{TraceID: traceID, From: time.Unix(0, 0), To: time.Now().Add(time.Hour), Limit: 500, Ascending: true})
 	return t, err
+}
+
+func (s *Store) traceExceptions(ctx context.Context, traceID string) ([]ExceptionRow, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT x.source_id, x.recorded_at, sv.name, x.span_id, x.type, x.message, x.stacktrace
+		FROM exceptions x JOIN services sv USING (service_id)
+		WHERE x.trace_id = $1 ORDER BY x.recorded_at, x.source_id, x.seq LIMIT 200`, traceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ExceptionRow{}
+	for rows.Next() {
+		var x ExceptionRow
+		if err := rows.Scan(&x.ID, &x.RecordedAt, &x.Service, &x.SpanID, &x.Type, &x.Message, &x.Stacktrace); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// Version is one stretch of time in which a version of a service was running.
+type Version struct {
+	Version  string    `json:"version"`
+	Since    time.Time `json:"since"`
+	LastSeen time.Time `json:"last_seen"`
+}
+
+// Versions lists the versions of a service, the one released last first.
+func (s *Store) Versions(ctx context.Context, service string) ([]Version, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT v.version, v.since, v.last_seen FROM service_versions v JOIN services sv USING (service_id)
+		WHERE sv.name = $1 ORDER BY v.since DESC, v.version LIMIT 20`, service)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Version])
 }
 
 // LogFilter narrows GET /v1/logs.
@@ -468,7 +562,7 @@ func (s *Store) Logs(ctx context.Context, f LogFilter) ([]LogRow, error) {
 	}
 	beforeTime, beforeID := f.Before.args()
 	rows, err := s.pool.Query(ctx, `SELECT `+logCols+`
-		FROM logs l JOIN services sv USING (service_id)
+		FROM logs l JOIN services sv USING (service_id)`+logExceptions+`
 		WHERE l.recorded_at >= $1 AND l.recorded_at < $2
 		  AND ($3 = '' OR sv.name = $3)
 		  AND ($4 = '' OR array_position(ARRAY['debug','info','warn','error'], l.level)
@@ -502,42 +596,4 @@ func escapeLike(s string) string {
 		r = append(r, c)
 	}
 	return string(r)
-}
-
-// SpansFilter narrows span searches used by evidence retrieval.
-type SpansFilter struct {
-	From, To   time.Time
-	Service    string
-	Kind       string
-	ErrorsOnly bool
-	OrderBy    string // "duration" or "time"
-	Limit      int
-}
-
-// Spans returns spans matching f.
-func (s *Store) Spans(ctx context.Context, f SpansFilter) ([]SpanRow, error) {
-	order := "sp.start_time DESC"
-	if f.OrderBy == "duration" {
-		order = "sp.duration_ms DESC"
-	}
-	rows, err := s.pool.Query(ctx, `SELECT `+spanCols+`
-		FROM spans sp JOIN services sv USING (service_id)
-		WHERE sp.start_time >= $1 AND sp.start_time < $2
-		  AND ($3 = '' OR sv.name = $3)
-		  AND ($4 = '' OR sp.kind = $4)
-		  AND (NOT $5 OR sp.status = 'error')
-		ORDER BY `+order+` LIMIT $6`, f.From, f.To, f.Service, f.Kind, f.ErrorsOnly, f.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []SpanRow{}
-	for rows.Next() {
-		r, err := scanSpan(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }

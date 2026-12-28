@@ -1,0 +1,43 @@
+name: Something is wrong
+description: It breaks, or it says something that is not true
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a wrong incident or report, say what the real cause was if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can someone else see it?
+      placeholder: |
+        1. Start the demo with ...
+        2. Open ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown by /healthz, or the commit you run.
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Which setup?
+      options:
+        - Release (deploy/compose.yaml)
+        - Development (compose.yaml)
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "`docker compose logs --tail 100 api worker`. Remove tokens and personal data first: issues are public."
+      render: text

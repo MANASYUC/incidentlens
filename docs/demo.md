@@ -23,6 +23,7 @@ A five-minute tour that shows a failure from start to finish. Use the release wi
 | Payment service outage | Payment answers 503 to 80% of requests | Payment and checkout incidents for errors. Payment's report says the errors start inside payment |
 | Payment database slowdown | The query inside payment takes longer | Latency incidents. Payment's report points at the database call |
 | Inventory slowdown | Inventory waits before answering | Checkout's report points at its calls to inventory |
+| Bad release | Payment starts to report version 1.1.0 and fails 40% of its requests in its own code | Payment's report quotes the error, says a new version began just before, and compares it with 1.0.0. The trace shows the stack trace |
 | Traffic burst | More checkouts per second | Higher rates and **no** incident, as long as the shop copes |
 
 An incident usually opens one to two minutes after a failure starts: two bad 30-second windows, plus 15 seconds for late data. Every scenario ends by itself, and *Stop all failures* ends it now.

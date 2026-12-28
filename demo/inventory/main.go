@@ -53,7 +53,7 @@ func main() {
 		case errors.Is(err, pgx.ErrNoRows):
 			demo.WriteError(w, http.StatusNotFound, "unknown product")
 		case err != nil:
-			rt.Logger.ErrorContext(ctx, "stock lookup failed", "product_id", id, "err", err)
+			rt.Fail(ctx, "stock lookup failed", err, "product_id", id)
 			demo.WriteError(w, http.StatusInternalServerError, "stock lookup failed")
 		default:
 			demo.WriteJSON(w, http.StatusOK, resp)
