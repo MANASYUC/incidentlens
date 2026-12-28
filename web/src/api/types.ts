@@ -295,3 +295,19 @@ export type Investigation = {
 }
 
 export type InvestigationsResponse = { enabled: boolean; model?: string; investigations: Investigation[] }
+
+export type AlertPlace = { kind: 'slack' | 'discord' | 'webhook'; host: string }
+
+export type Alert = {
+  alert_id: number
+  kind: 'opened' | 'resolved' | 'closed' | 'test'
+  incident_id: number | null
+  state: 'pending' | 'sent' | 'failed'
+  attempts: number
+  error: string | null
+  created_at: string
+  sent_at: string | null
+  target: AlertPlace
+}
+
+export type AlertsResponse = { targets: AlertPlace[]; alerts: Alert[] }

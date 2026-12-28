@@ -92,6 +92,10 @@ func TestReportPointsAtAReleaseJustBefore(t *testing.T) {
 	if !strings.Contains(h.Description, want) || !slices.Contains(h.EvidenceIDs, rel.ID) {
 		t.Errorf("hypothesis = %+v", h)
 	}
+	// The summary is all an alert or the overview shows.
+	if want := " It began to run version 1.4.2 4 minutes before the first bad window."; !strings.HasSuffix(r.Summary, want) {
+		t.Errorf("summary = %q, want it to end with %q", r.Summary, want)
+	}
 	if !strings.Contains(r.RecommendedChecks[0], "1.4.2") || !strings.Contains(r.RecommendedChecks[0], "does not prove") {
 		t.Errorf("first check = %q", r.RecommendedChecks[0])
 	}

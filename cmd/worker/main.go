@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/MANASYUC/incidentlens/internal/alerts"
 	"github.com/MANASYUC/incidentlens/internal/config"
 	"github.com/MANASYUC/incidentlens/internal/incidents"
 	"github.com/MANASYUC/incidentlens/internal/investigate"
@@ -38,6 +39,12 @@ func run(logger *slog.Logger) error {
 	if cfg.DatabaseURL == "" {
 		return errors.New("DATABASE_URL is required")
 	}
+	// Read before anything starts, so a typo in an address stops the worker
+	// with a clear message and not in the middle of the first incident.
+	targets, err := alerts.ParseTargets(cfg.AlertWebhookURL, cfg.AlertWebhookSecret)
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -61,6 +68,11 @@ func run(logger *slog.Logger) error {
 	collector := investigate.NewCollector(pool, rules)
 	reports := &investigate.Reports{Pool: pool, Collector: collector, Logger: logger}
 	wg.Go(func() { reports.Run(ctx) })
+	// Without an address it still runs once, to retire the ones it had.
+	alerter := &alerts.Runner{Pool: pool, Targets: targets, Environments: cfg.AlertEnvironments, DashboardURL: cfg.DashboardURL,
+		Collector: collector, Logger: logger.With("component", "alerts")}
+	logger.Info("alerts", "targets", targets, "environments", cfg.AlertEnvironments)
+	wg.Go(func() { alerter.Run(ctx) })
 	if cfg.AIEnabled {
 		inv := &investigate.Runner{
 			Jobs:         investigate.NewJobs(pool),

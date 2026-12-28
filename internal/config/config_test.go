@@ -65,3 +65,16 @@ func TestDetectionLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestAlertSettings(t *testing.T) {
+	t.Setenv("ALERT_ENVIRONMENTS", " Prod, staging,")
+	t.Setenv("DASHBOARD_URL", "https://lens.example.com")
+	c, err := Load()
+	if err != nil || len(c.AlertEnvironments) != 2 || c.AlertEnvironments[0] != "production" || c.AlertEnvironments[1] != "staging" {
+		t.Errorf("environments = %q, %v", c.AlertEnvironments, err)
+	}
+	t.Setenv("DASHBOARD_URL", "javascript:alert(1)")
+	if _, err := Load(); err == nil {
+		t.Error("accepted a dashboard address that is not a web address")
+	}
+}

@@ -98,7 +98,12 @@ services:
       AI_ENABLED: ${AI_ENABLED:-}
       AI_MODEL: ${AI_MODEL:-claude-opus-5-6}
       AI_EFFORT: ${AI_EFFORT:-medium}
-    networks: [app, data] # app for outgoing calls to the Claude API
+      # Only the worker knows the alert addresses; the API sees their kind and host.
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_SECRET: ${ALERT_WEBHOOK_SECRET:-}
+      ALERT_ENVIRONMENTS: ${ALERT_ENVIRONMENTS:-}
+      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:${HTTP_PORT:-8088}}
+    networks: [app, data] # app for outgoing calls: alerts and the Claude API
     mem_limit: 512m
     depends_on: { migrate: { condition: service_completed_successfully } }
 

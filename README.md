@@ -15,6 +15,7 @@ trace and log behind each claim. Claude can write the investigation too, and any
 - **Stays quiet.** It takes two bad 30-second windows and at least three failed or slow requests to open an incident, and three good windows to close it. A lasting problem stays one incident.
 - **Quotes the code.** Exceptions keep their type, message and stack trace, and reports group them by cause.
 - **Notices releases.** When a new version starts just before the trouble, the report says so and compares it with the old one. Staging is watched apart from production.
+- **Tells you.** Slack, Discord or any web address hears when an incident opens and when it ends, with the likely cause and a link. [Set it up](docs/runbook.md#alerts).
 - **Shows its work.** Reports say how confident they are, what they could not see, and link to the records they used.
 
 Measured on a 4-core machine: it stored 8,000 spans and logs a second without falling behind, and 95% could be queried within half a second. [How it was measured](benchmarks/README.md).
@@ -74,7 +75,7 @@ Each run is one request to `claude-opus-5-6` (`AI_MODEL` changes it) and costs A
 - Two shared sign-in tokens, not user accounts.
 - Telemetry is kept for 24 hours by default. It is a tool for incidents, not an archive.
 - Detection looks at error rate and p95 latency of incoming requests, and at services that stop reporting. The limits are [settings](docs/runbook.md#detection-limits). It does not learn what is normal for your service.
-- There are no notifications. You see an incident when you look.
+- It cannot tell you that it is down itself. Have something outside watch `/api/readyz`.
 - The evidence-only report was scored on this demo's own failures, 6 of 6 correct. That shows the pipeline works on known cases, not that it will find the cause of any outage. The AI report has not been scored yet.
 
 ## Develop
@@ -93,7 +94,7 @@ make evaluate                # score the reports against the demo failures' know
 | --- | --- |
 | `cmd/` | `api`, `worker`, `traffic-generator`, `loadtest`, `evaluate` |
 | `internal/otlp`, `telemetry`, `queue`, `worker`, `storage` | The path from an OTLP request to stored data |
-| `internal/incidents`, `investigate` | Detection; evidence, reports and Claude |
+| `internal/incidents`, `investigate`, `alerts` | Detection; evidence, reports and Claude; messages to Slack and others |
 | `internal/httpapi`, `config` | API, access control, settings |
 | `demo/`, `internal/demo`, `internal/scenarios` | The demo shop and its failures |
 | `web/` | Dashboard: React, TypeScript, Vite |

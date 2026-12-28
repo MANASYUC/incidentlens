@@ -315,6 +315,10 @@ td.wide { overflow-wrap: anywhere; }
 .ai-actions { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0.75rem 0 1rem; }
 .investigation .panel { margin: 1rem 0 0; }
 
+/* Alerts */
+.alert-status .mark { vertical-align: -0.12em; margin-right: 0.15rem; }
+.alerts-sent { margin-top: 0.9rem; color: var(--ink-soft); }
+
 /* Demo controls */
 .scenarios article { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem 2rem; flex-wrap: wrap; }
 .scenarios article + article { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }

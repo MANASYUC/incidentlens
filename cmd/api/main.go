@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/MANASYUC/incidentlens/internal/alerts"
 	"github.com/MANASYUC/incidentlens/internal/config"
 	"github.com/MANASYUC/incidentlens/internal/httpapi"
 	"github.com/MANASYUC/incidentlens/internal/incidents"
@@ -77,6 +78,7 @@ func run(logger *slog.Logger) error {
 			AIModel:        aiModel(cfg),
 			AIDailyLimit:   cfg.AIDailyLimit,
 			Scenarios:      demoController(cfg, pool),
+			Alerts:         alerts.NewStore(pool),
 			Auth:           httpapi.NewAuth(cfg.DashboardToken, cfg.AdminToken, cfg.SessionSecret, cfg.TrustProxy),
 		})
 		if cfg.DashboardToken == "" {

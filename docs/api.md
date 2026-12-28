@@ -28,7 +28,7 @@ When `DASHBOARD_TOKEN` is unset (the local development stack) reads are open.
 | 404 | `not_found` | Unknown resource |
 | 413 | `too_large` | Batch over 4 MiB |
 | 422 | `invalid_batch` | Batch failed validation; `details` lists each problem |
-| 409 | `not_active` | The incident has already ended |
+| 409 | `not_active`, `no_targets` | The incident has already ended, or no alert address is set |
 | 429 | `too_many_attempts`, `ai_daily_limit` | 10 failed sign-ins in a minute from one address, or `AI_DAILY_LIMIT` reached |
 | 503 | `overloaded`, `unavailable` | Retry after `Retry-After` seconds |
 
@@ -63,6 +63,8 @@ When `DASHBOARD_TOKEN` is unset (the local development stack) reads are open.
 | GET | `/v1/incidents/{id}/investigations` | AI investigations of an incident, newest first, plus `enabled` and `model` |
 | POST | `/v1/incidents/{id}/investigations` | Queue an AI investigation (admin token). 202 with the new job, 200 with the one already queued or running, 503 `ai_disabled` when no key is configured |
 | GET | `/v1/investigations/{id}` | One investigation: state, report, citation `problems` (fail it), number `warnings` (don't), model, tokens, duration, and the `evidence` bundle the model was given |
+| GET | `/v1/alerts?incident_id=&limit=` | Where alerts go (`targets`: kind and host only) and the newest `alerts` with their state, attempts and error |
+| POST | `/v1/alerts/test` | Send a test message to every address. Admin. 202, or 409 `no_targets` |
 | GET | `/v1/demo/status` | Scenario catalog and recent runs. 404 on a server without the demo application |
 | POST | `/v1/demo/scenarios` | `{"scenario": "payment_db_slowdown", "duration_seconds": 180}` (max 600). Admin. 201 with the run |
 | POST | `/v1/demo/reset` | Clears every fault and burst. Admin |

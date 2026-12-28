@@ -47,6 +47,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8088/otlp     # or https://incident
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<INGEST_TOKEN>"
 OTEL_SERVICE_NAME=my-service
+OTEL_RESOURCE_ATTRIBUTES=service.version=1.4.2,deployment.environment.name=production
 ```
 
 From another container on the same machine, use `http://host.docker.internal:8088/otlp`.
@@ -75,7 +76,8 @@ A worker that dies in the middle of a batch loses nothing: its claim runs out af
 | 30-second metrics | 14 days, or `RETENTION` if that is longer |
 | Finished ingestion jobs | 1 hour. A repeated batch is recognised that long |
 | Failed ingestion jobs | `RETENTION` |
-| Incidents, timelines, reports with their evidence | Until you delete them |
+| Incidents, timelines, reports with their evidence, alerts sent | Until you delete them |
+| Which versions of a service ran when | 14 days, or `RETENTION` if that is longer |
 
 An incident's evidence-only report is saved two minutes after it ends, so it stays readable. Links in it to traces stop working once those expire.
 
@@ -87,9 +89,36 @@ Set these in `deploy/.env` and run the `up` command again. They apply to the det
 | --- | --- | --- |
 | `DETECT_ERROR_PERCENT` | 5 | A service failing more than this share of its requests is unhealthy |
 | `DETECT_P95_MS` | 500 | A service whose p95 latency is above this is unhealthy |
-| `DETECT_P95_MS_BY_SERVICE` | none | Another latency limit for services that are slow by design: `reports=5000,uploads=3000` |
+| `DETECT_P95_MS_BY_SERVICE` | none | Another latency limit for services that are slow by design: `reports=5000,uploads=3000`. It holds in every environment unless one has its own: `reports@staging=9000` |
 
 An incident on a service you retired or renamed never recovers by itself. Close it on its page, signed in as admin.
+
+## Alerts
+
+IncidentLens can post to Slack, Discord or any web address when an incident opens and when it ends. Put the address in `deploy/.env` and run the `up` command again:
+
+```sh
+ALERT_WEBHOOK_URL=https://hooks.slack.com/services/...     # several: separate them with commas
+```
+
+| For | Get the address from |
+| --- | --- |
+| Slack | [Create an app](https://api.slack.com/apps), turn on *Incoming Webhooks*, add one to a channel |
+| Discord | Channel settings, *Integrations*, *Webhooks*, *New Webhook*, *Copy Webhook URL* |
+| Anything else | Your own server. It gets JSON with `type` (`incident.opened`, `incident.resolved`, `incident.closed`), `timestamp` and `data` |
+
+Then open **Incidents** in the dashboard, signed in as admin, and press *Send a test*.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `ALERT_WEBHOOK_URL` | none | Where to post. **Treat it as a password**: whoever has it can post there. The dashboard and logs show only its kind and host |
+| `ALERT_ENVIRONMENTS` | all | Only these environments: `production` or `production,staging` |
+| `ALERT_WEBHOOK_SECRET` | none | Signs messages to your own server the [Standard Webhooks](https://www.standardwebhooks.com) way, so it can tell they are genuine. Make one with `echo "whsec_$(openssl rand -base64 32)"` |
+| `DASHBOARD_URL` | `http://localhost:8088`, or your domain | The link in each message |
+
+One message when an incident opens and one when it ends, nothing in between. If an address does not answer, IncidentLens tries again for about half an hour. After
+that the incident's page and the overview say what went wrong. A message can arrive twice if the worker is stopped at the wrong moment; `webhook-id` is the same both times.
+**IncidentLens cannot tell you that it is down itself.** Have something outside watch `/api/readyz`.
 
 ## Back up and restore
 

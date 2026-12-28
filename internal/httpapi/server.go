@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/MANASYUC/incidentlens/internal/alerts"
 	"github.com/MANASYUC/incidentlens/internal/incidents"
 	"github.com/MANASYUC/incidentlens/internal/investigate"
 	"github.com/MANASYUC/incidentlens/internal/queue"
@@ -53,6 +54,8 @@ type Deps struct {
 	// Scenarios serves the demo endpoints. They are off when it is nil or
 	// Auth has no admin token.
 	Scenarios *scenarios.Controller
+	// Alerts serves what was sent to Slack, Discord and other addresses.
+	Alerts *alerts.Store
 	// Auth guards reads and actions. Nil leaves reads open and actions off.
 	Auth *Auth
 }
@@ -101,6 +104,7 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("GET /v1/logs", s.handleLogs)
 	}
 	s.registerIncidents(mux)
+	s.registerAlerts(mux)
 	// A browser sends the session cookie by itself, so requests that change
 	// something must come from the dashboard's own origin.
 	csrf := http.NewCrossOriginProtection()

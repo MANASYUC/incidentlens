@@ -17,7 +17,9 @@ flowchart LR
       D -->|4. once a second| M[(metric_windows)]
       M -->|5. judge finished windows| I[(incidents)]
       I -->|6. on request| R[evidence report / Claude]
+      I -->|7. opened or ended| N[alerts]
     end
+    N --> S[Slack, Discord, any web address]
     API -->|reads| D & M & I
 ```
 
@@ -35,7 +37,7 @@ Follow one failed checkout through it:
 | Process | Does | If it stops |
 | --- | --- | --- |
 | `api` | Accepts telemetry, answers queries, checks access | Apps retry; the dashboard says the API is unreachable |
-| `worker` | Stores batches, computes metrics, detects incidents, runs investigations, deletes old data | Batches wait in the queue; nothing is lost |
+| `worker` | Stores batches, computes metrics, detects incidents, sends alerts, runs investigations, deletes old data | Batches wait in the queue; nothing is lost |
 | `postgres` | All state, including the queue | Everything waits. Accepted data is on disk |
 | `web` (Caddy) | Dashboard, HTTPS, the only open port | No access from outside |
 
@@ -139,6 +141,11 @@ The bundle includes the errors the code reported and any version that began to r
 ([ADR 0012](decisions/0012-errors-versions-environments.md)).
 
 Two minutes after an incident ends, the worker saves its evidence-only report, because the telemetry behind it expires.
+
+## Alerts
+
+`internal/alerts` reads the incident timeline as an outbox: the event and the need to announce it are one committed row. Each address has its own queue with leases,
+retries and a stable message ID ([ADR 0013](decisions/0013-alerts.md)).
 
 ## Access and release (Phase 7)
 

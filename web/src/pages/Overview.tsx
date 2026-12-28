@@ -2,6 +2,7 @@ import { Suspense, type ReactNode } from 'react'
 import { apiGet } from '../api/client'
 import type { Incident, IncidentsResponse, IngestionStats, MetricWindow, ReportResponse, Rules, ServicesResponse, ServiceSummary } from '../api/types'
 import { usePoll, type PollState } from '../api/usePoll'
+import { AlertTrouble } from '../components/Alerts'
 import { TimeChart } from '../components/charts'
 import { HealthBadge, StatusPill } from '../components/Health'
 import { Mark } from '../components/Marks'
@@ -51,6 +52,7 @@ export function Overview({ minutes, setMinutes, env, setEnv, active }: {
               <RangeSelect value={minutes} onChange={setMinutes} />
             </Headline>
 
+            <AlertTrouble />
             {incidents.length > 0 && <Active incidents={incidents} />}
             {elsewhere > 0 && (
               <p className="panel warn" role="status">

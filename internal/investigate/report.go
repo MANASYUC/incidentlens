@@ -162,15 +162,26 @@ func summary(e *Evidence, r Report) string {
 	}
 	h := r.Hypotheses[0]
 	cs := causeFor(e, h)
-	switch {
-	case cs != nil && cs.Where == "dependency":
-		return fmt.Sprintf("%s's %s most likely %s from %s (%s confidence): %s of its %s requests %s in calls to it.",
+	if cs == nil {
+		return h.Description
+	}
+	blamed, text := svc, ""
+	if cs.Where == "dependency" {
+		blamed = cs.Dependency
+		text = fmt.Sprintf("%s's %s most likely %s from %s (%s confidence): %s of its %s requests %s in calls to it.",
 			svc, kindNoun(cs.Kind), comes(cs.Kind), cs.Dependency, h.Confidence, incidents.Percent(cs.Share), adjective(cs.Kind), failVerb(cs.Kind))
-	case cs != nil:
-		return fmt.Sprintf("%s's %s most likely %s inside %s itself (%s confidence): %s of its %s requests had no failing or slow downstream call.",
+	} else {
+		text = fmt.Sprintf("%s's %s most likely %s inside %s itself (%s confidence): %s of its %s requests had no failing or slow downstream call.",
 			svc, kindNoun(cs.Kind), starts(cs.Kind), svc, h.Confidence, incidents.Percent(cs.Share), adjective(cs.Kind))
 	}
-	return h.Description
+	if rel := releaseOf(e, blamed); rel != nil {
+		subject := "It"
+		if blamed != svc {
+			subject = blamed
+		}
+		text += fmt.Sprintf(" %s began to run version %s %s.", subject, rel.Version, rel.when())
+	}
+	return text
 }
 
 // maxBrokenShare is how many of the requests blamed on a service itself may

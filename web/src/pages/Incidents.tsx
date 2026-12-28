@@ -2,6 +2,7 @@ import { apiGet } from '../api/client'
 import type { Incident, IncidentsResponse, Rules } from '../api/types'
 import { useSession } from '../api/session'
 import { usePoll } from '../api/usePoll'
+import { AlertSettings } from '../components/Alerts'
 import { StatusPill } from '../components/Health'
 import { Loadable, PageHeader } from '../components/Status'
 import { ms, pct, when } from '../format'
@@ -35,6 +36,7 @@ export function Incidents({ query }: { query: URLSearchParams }) {
             ) : (
               <section className="panel"><List incidents={d.incidents} rules={d.rules} /></section>
             )}
+            <AlertSettings />
             <HowTheyOpen r={d.rules} />
           </>
         )}
